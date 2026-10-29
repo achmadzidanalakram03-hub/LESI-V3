@@ -14,7 +14,19 @@ Fitur utama:
 
 Jalankan:  streamlit run app.py
 """
+from flask import Flask
 
+app = Flask(__name__)  # Vercel mengekspos variabel 'app' ini
+
+
+@app.route("/")
+def home():
+  return "Hello World"
+
+
+# Tidak wajib memanggil app.run() di Vercel, tetapi jika ada:
+if __name__ == "__main__":
+  app.run()
 from __future__ import annotations
 
 import base64
