@@ -5,43 +5,31 @@ Platform skrining kesehatan rongga mulut berbasis computer vision.
 
 v6.2 — Proyek independen (AI Terintegrasi).
 Fitur utama:
-  • Akun mandiri (registrasi terbuka) dengan isolasi data penuh per pengguna
-  • Penyimpanan permanen: SQLite relasional + arsip citra per akun di disk
-  • Rekam medis pasien (bukan sekadar log gambar): pasien ? pemeriksaan ? deteksi
-  • Anamnesis OLD CARTS + tanda-tanda vital (TD, nadi, napas, BB/TB, IMT otomatis)
-  • Sintesis Klinis Berbasis LLM (Groq AI) untuk suspek diagnosis
-  • Analitik, laporan cetak, ekspor penuh (ZIP), dan mode demo tanpa bobot model
+- Akun mandiri (registrasi terbuka) dengan isolasi data penuh per pengguna
+- Penyimpanan permanen: SQLite relasional + arsip citra per akun di disk
+- Rekam medis pasien (bukan sekadar log gambar): pasien ? pemeriksaan ? deteksi
+- Anamnesis OLD CARTS + tanda-tanda vital (TD, nadi, napas, BB/TB, IMT otomatis)
+- Sintesis Klinis Berbasis LLM (Groq AI) untuk suspek diagnosis
+- Analitik, laporan cetak, ekspor penuh (ZIP), dan mode demo tanpa bobot model
 
 Jalankan:  streamlit run app.py
 """
-from flask import Flask
-
-app = Flask(__name__)  # Vercel mengekspos variabel 'app' ini
-
-
-@app.route("/")
-def home():
-  return "Hello World"
-
-
-# Tidak wajib memanggil app.run() di Vercel, tetapi jika ada:
-if __name__ == "__main__":
-  app.run()
 from __future__ import annotations
 
 import base64
 import hashlib
 import hmac
+import html
 import io
 import json
+import logging
 import os
 import random
-import logging
-import requests
 import secrets
 import sqlite3
 import uuid
 import zipfile
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
@@ -70,8 +58,7 @@ except Exception:  # pragma: no cover
 # Mengisi base_url ke /openai/v1 secara manual dapat membuat path
 # endpoint menjadi tidak sesuai dengan cara kerja SDK.
 try:
-    from groq import Groq
-    from groq import APIConnectionError, APITimeoutError
+    from groq import APIConnectionError, APITimeoutError, Groq
 except Exception:
     Groq = None
     APIConnectionError = APITimeoutError = Exception
@@ -90,18 +77,11 @@ def _read_secret(name: str, default: str = "") -> str:
 
 GROQ_API_KEY = _read_secret("GROQ_API_KEY")
 GROQ_MODEL_NAME = _read_secret("GROQ_MODEL", "openai/gpt-oss-120b") or "openai/gpt-oss-120b"
-# URL REST resmi hanya dipakai untuk diagnostic HTTP langsung.
+# URL REST resmi hanya dipakai untuk referensi diagnostic HTTP langsung.
 GROQ_API_URL = "https://api.groq.com/openai/v1"
 
 MODEL_AI = None
 GROQ_INIT_ERROR = ""
-GROQ_LAST_ERROR = ""
-GROQ_CALL_OK = False
-GROQ_DIAGNOSTIC = {
-    "status": "Belum dites",
-    "message": "Klik tombol Tes koneksi Groq.",
-    "model_available": None,
-}
 
 if Groq is not None and GROQ_API_KEY:
     try:
@@ -117,6 +97,25 @@ elif Groq is None:
     GROQ_INIT_ERROR = "Paket groq belum terpasang. Tambahkan 'groq' ke requirements.txt."
 elif not GROQ_API_KEY:
     GROQ_INIT_ERROR = "GROQ_API_KEY tidak ditemukan di Streamlit Secrets/environment."
+
+
+def _groq_state() -> dict[str, Any]:
+    """State diagnostik Groq terisolasi per sesi pengguna."""
+    default = {
+        "last_error": "",
+        "call_ok": False,
+        "diagnostic": {
+            "status": "Belum dites",
+            "message": "Klik tombol Tes koneksi Groq.",
+            "model_available": None,
+        },
+    }
+    try:
+        if "groq_state" not in st.session_state:
+            st.session_state["groq_state"] = default
+        return st.session_state["groq_state"]
+    except Exception:
+        return default
 
 
 def _groq_error_message(exc: Exception) -> str:
@@ -162,13 +161,13 @@ def _safe_log_groq(label: str, status: object, detail: str = "") -> None:
     )
 
 
-def groq_chat(messages: list[dict], max_tokens: int = 700) -> tuple[Optional[str], Optional[str]]:
+def groq_chat(messages: list[dict], max_tokens: int = 1200) -> tuple[Optional[str], Optional[str]]:
     """Satu pintu untuk semua pemanggilan Groq."""
-    global GROQ_LAST_ERROR, GROQ_CALL_OK
+    state = _groq_state()
     if MODEL_AI is None:
-        GROQ_LAST_ERROR = GROQ_INIT_ERROR or "Groq belum terhubung."
-        GROQ_CALL_OK = False
-        return None, GROQ_LAST_ERROR
+        state["last_error"] = GROQ_INIT_ERROR or "Groq belum terhubung."
+        state["call_ok"] = False
+        return None, state["last_error"]
     try:
         response = MODEL_AI.chat.completions.create(
             model=GROQ_MODEL_NAME,
@@ -177,34 +176,28 @@ def groq_chat(messages: list[dict], max_tokens: int = 700) -> tuple[Optional[str
             max_tokens=max_tokens,
         )
         text = response.choices[0].message.content if response.choices else None
-        if not text:
-            GROQ_LAST_ERROR = "Groq mengembalikan respons kosong."
-            GROQ_CALL_OK = False
-            return None, GROQ_LAST_ERROR
-        GROQ_LAST_ERROR = ""
-        GROQ_CALL_OK = True
+        if not text or not text.strip():
+            state["last_error"] = "Groq mengembalikan respons kosong."
+            state["call_ok"] = False
+            return None, state["last_error"]
+        state["last_error"] = ""
+        state["call_ok"] = True
         return text.strip(), None
     except Exception as exc:
-        GROQ_LAST_ERROR = _groq_error_message(exc)
-        GROQ_CALL_OK = False
-        _safe_log_groq("chat", getattr(exc, "status_code", "exception"), GROQ_LAST_ERROR)
-        return None, GROQ_LAST_ERROR
+        state["last_error"] = _groq_error_message(exc)
+        state["call_ok"] = False
+        _safe_log_groq("chat", getattr(exc, "status_code", "exception"), state["last_error"])
+        return None, state["last_error"]
 
 
 def test_groq_connection() -> tuple[bool, str]:
-    """Tes jalur Groq yang benar-benar dipakai aplikasi.
-
-    Jangan memakai GET /models sebagai pemeriksaan koneksi. Endpoint tersebut
-    sebelumnya menghasilkan HTTP 403 di Streamlit Cloud, padahal yang dipakai
-    MAMMOUTH adalah chat completions. Tes ini memakai client Groq yang sama
-    dengan pipeline utama dan tidak mengubah proses upload/YOLO.
-    """
-    global GROQ_CALL_OK, GROQ_DIAGNOSTIC
+    """Tes jalur Groq yang benar-benar dipakai aplikasi."""
+    state = _groq_state()
 
     if MODEL_AI is None:
         message = GROQ_INIT_ERROR or "Groq belum siap."
-        GROQ_CALL_OK = False
-        GROQ_DIAGNOSTIC = {
+        state["call_ok"] = False
+        state["diagnostic"] = {
             "status": "CLIENT TIDAK SIAP",
             "message": message,
             "model_available": None,
@@ -218,14 +211,15 @@ def test_groq_connection() -> tuple[bool, str]:
                 {"role": "user", "content": "Balas hanya: OK"},
             ],
             temperature=0,
-            max_tokens=4,
+            max_tokens=128,
         )
         reply = response.choices[0].message.content if response.choices else ""
-        if not reply:
+        if not reply or not reply.strip():
             raise RuntimeError("Groq mengembalikan respons kosong.")
 
-        GROQ_CALL_OK = True
-        GROQ_DIAGNOSTIC = {
+        state["call_ok"] = True
+        state["last_error"] = ""
+        state["diagnostic"] = {
             "status": "BERHASIL",
             "message": f"Groq terhubung dan model '{GROQ_MODEL_NAME}' merespons.",
             "model_available": True,
@@ -233,14 +227,16 @@ def test_groq_connection() -> tuple[bool, str]:
         return True, f"Groq terhubung. Model '{GROQ_MODEL_NAME}' merespons."
 
     except Exception as exc:
+        status_code = getattr(exc, "status_code", None)
         message = _groq_error_message(exc)
-        GROQ_CALL_OK = False
-        GROQ_DIAGNOSTIC = {
-            "status": "KONEKSI GAGAL",
+        state["call_ok"] = False
+        state["last_error"] = message
+        state["diagnostic"] = {
+            "status": "API OK, MODEL TIDAK TERSEDIA" if status_code == 404 else "KONEKSI GAGAL",
             "message": message,
-            "model_available": None,
+            "model_available": False if status_code == 404 else None,
         }
-        _safe_log_groq("chat_test", getattr(exc, "status_code", "exception"), message)
+        _safe_log_groq("chat_test", status_code or "exception", message)
         return False, message
 
 
@@ -756,35 +752,31 @@ def _ensure_exam_vital_columns(conn: sqlite3.Connection) -> None:
 
 
 def init_db() -> None:
-    conn = get_conn()
-    conn.executescript(SCHEMA)
-    _ensure_exam_vital_columns(conn)
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn:
+        conn.executescript(SCHEMA)
+        _ensure_exam_vital_columns(conn)
+        conn.commit()
 
 
 def meta_get(key: str) -> Optional[str]:
-    conn = get_conn()
-    row = conn.execute("SELECT v FROM meta WHERE k=?", (key,)).fetchone()
-    conn.close()
-    return row["v"] if row else None
+    with closing(get_conn()) as conn:
+        row = conn.execute("SELECT v FROM meta WHERE k=?", (key,)).fetchone()
+        return row["v"] if row else None
 
 
 def meta_set(key: str, value: str) -> None:
-    conn = get_conn()
-    conn.execute("INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (key, value))
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn:
+        conn.execute("INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (key, value))
+        conn.commit()
 
 
 def log_activity(user_id: Optional[str], action: str, detail: str = "") -> None:
-    conn = get_conn()
-    conn.execute(
-        "INSERT INTO activity(user_id, ts, action, detail) VALUES(?,?,?,?)",
-        (user_id, datetime.now().isoformat(timespec="seconds"), action, detail),
-    )
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn:
+        conn.execute(
+            "INSERT INTO activity(user_id, ts, action, detail) VALUES(?,?,?,?)",
+            (user_id, datetime.now().isoformat(timespec="seconds"), action, detail),
+        )
+        conn.commit()
 
 
 # ---------- Autentikasi ----------
@@ -816,146 +808,132 @@ def create_user(username: str, password: str, full_name: str, role: str, institu
         return False, "Kata sandi " + ", ".join(issues) + "."
 
     pw_hash, salt, iters = hash_password(password)
-    conn = get_conn()
-    first_user = conn.execute("SELECT COUNT(*) c FROM users").fetchone()["c"] == 0
-    try:
-        conn.execute(
-            """INSERT INTO users(id, username, pw_hash, pw_salt, iterations, full_name, role,
-                                 institution, is_admin, theme, pref, created_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (
-                uuid.uuid4().hex, username, pw_hash, salt, iters, full_name.strip(),
-                role.strip() or "Klinisi", institution.strip(), 1 if first_user else 0,
-                "terang", "{}", datetime.now().isoformat(timespec="seconds"),
-            ),
-        )
-        conn.commit()
-    except sqlite3.IntegrityError:
-        conn.close()
-        return False, "Username sudah dipakai. Pilih yang lain."
-    conn.close()
+    with closing(get_conn()) as conn:
+        first_user = conn.execute("SELECT COUNT(*) c FROM users").fetchone()["c"] == 0
+        try:
+            conn.execute(
+                """INSERT INTO users(id, username, pw_hash, pw_salt, iterations, full_name, role,
+                                     institution, is_admin, theme, pref, created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    uuid.uuid4().hex, username, pw_hash, salt, iters, full_name.strip(),
+                    role.strip() or "Klinisi", institution.strip(), 1 if first_user else 0,
+                    "terang", "{}", datetime.now().isoformat(timespec="seconds"),
+                ),
+            )
+            conn.commit()
+        except sqlite3.IntegrityError:
+            return False, "Username sudah dipakai. Pilih yang lain."
     log_activity(None, "register", username)
     return True, "Akun dibuat. Silakan masuk."
 
 
 def verify_login(username: str, password: str) -> Optional[sqlite3.Row]:
-    conn = get_conn()
-    row = conn.execute("SELECT * FROM users WHERE username=?", (username.strip().lower(),)).fetchone()
-    if row is None:
-        conn.close()
-        return None
+    with closing(get_conn()) as conn:
+        row = conn.execute("SELECT * FROM users WHERE username=?", (username.strip().lower(),)).fetchone()
+        if row is None:
+            return None
 
-    ok = False
-    if row["iterations"] == 0:
-        ok = hmac.compare_digest(row["pw_hash"], hashlib.sha256(password.encode()).hexdigest())
-        if ok:
-            new_hash, new_salt, iters = hash_password(password)
-            conn.execute(
-                "UPDATE users SET pw_hash=?, pw_salt=?, iterations=? WHERE id=?",
-                (new_hash, new_salt, iters, row["id"]),
-            )
-    else:
-        calc, _, _ = hash_password(password, row["pw_salt"], row["iterations"])
-        ok = hmac.compare_digest(calc, row["pw_hash"])
+        ok = False
+        if row["iterations"] == 0:
+            ok = hmac.compare_digest(row["pw_hash"], hashlib.sha256(password.encode()).hexdigest())
+            if ok:
+                new_hash, new_salt, iters = hash_password(password)
+                conn.execute(
+                    "UPDATE users SET pw_hash=?, pw_salt=?, iterations=? WHERE id=?",
+                    (new_hash, new_salt, iters, row["id"]),
+                )
+        else:
+            calc, _, _ = hash_password(password, row["pw_salt"], row["iterations"])
+            ok = hmac.compare_digest(calc, row["pw_hash"])
 
-    if not ok:
-        conn.close()
-        return None
+        if not ok:
+            return None
 
-    conn.execute("UPDATE users SET last_login=? WHERE id=?", (datetime.now().isoformat(timespec="seconds"), row["id"]))
-    conn.commit()
-    row = conn.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone()
-    conn.close()
+        conn.execute("UPDATE users SET last_login=? WHERE id=?", (datetime.now().isoformat(timespec="seconds"), row["id"]))
+        conn.commit()
+        row = conn.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone()
     log_activity(row["id"], "login", username)
     return row
 
 
 def change_password(user_id: str, old_pw: str, new_pw: str) -> tuple[bool, str]:
-    conn = get_conn()
-    row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
-    conn.close()
-    if row is None:
-        return False, "Akun tidak ditemukan."
-    if row["iterations"] == 0:
-        ok = hmac.compare_digest(row["pw_hash"], hashlib.sha256(old_pw.encode()).hexdigest())
-    else:
-        calc, _, _ = hash_password(old_pw, row["pw_salt"], row["iterations"])
-        ok = hmac.compare_digest(calc, row["pw_hash"])
-    if not ok:
-        return False, "Kata sandi lama tidak cocok."
-    issues = password_issues(new_pw)
-    if issues:
-        return False, "Kata sandi baru " + ", ".join(issues) + "."
-    h, s, i = hash_password(new_pw)
-    conn = get_conn()
-    conn.execute("UPDATE users SET pw_hash=?, pw_salt=?, iterations=? WHERE id=?", (h, s, i, user_id))
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn:
+        row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        if row is None:
+            return False, "Akun tidak ditemukan."
+        if row["iterations"] == 0:
+            ok = hmac.compare_digest(row["pw_hash"], hashlib.sha256(old_pw.encode()).hexdigest())
+        else:
+            calc, _, _ = hash_password(old_pw, row["pw_salt"], row["iterations"])
+            ok = hmac.compare_digest(calc, row["pw_hash"])
+        if not ok:
+            return False, "Kata sandi lama tidak cocok."
+        issues = password_issues(new_pw)
+        if issues:
+            return False, "Kata sandi baru " + ", ".join(issues) + "."
+        h, s, i = hash_password(new_pw)
+        conn.execute("UPDATE users SET pw_hash=?, pw_salt=?, iterations=? WHERE id=?", (h, s, i, user_id))
+        conn.commit()
     log_activity(user_id, "ganti_sandi", "")
     return True, "Kata sandi diperbarui."
 
 
 def update_profile(user_id: str, full_name: str, role: str, institution: str) -> None:
-    conn = get_conn()
-    conn.execute(
-        "UPDATE users SET full_name=?, role=?, institution=? WHERE id=?",
-        (full_name.strip(), role.strip(), institution.strip(), user_id),
-    )
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn:
+        conn.execute(
+            "UPDATE users SET full_name=?, role=?, institution=? WHERE id=?",
+            (full_name.strip(), role.strip(), institution.strip(), user_id),
+        )
+        conn.commit()
 
 
 def set_user_pref(user_id: str, **kwargs) -> None:
-    conn = get_conn()
-    row = conn.execute("SELECT pref, theme FROM users WHERE id=?", (user_id,)).fetchone()
-    pref = json.loads(row["pref"] or "{}")
-    theme = kwargs.pop("theme", None)
-    pref.update(kwargs)
-    if theme:
-        conn.execute("UPDATE users SET pref=?, theme=? WHERE id=?", (json.dumps(pref), theme, user_id))
-    else:
-        conn.execute("UPDATE users SET pref=? WHERE id=?", (json.dumps(pref), user_id))
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn:
+        row = conn.execute("SELECT pref, theme FROM users WHERE id=?", (user_id,)).fetchone()
+        if row is None:
+            return
+        pref = json.loads(row["pref"] or "{}")
+        theme = kwargs.pop("theme", None)
+        pref.update(kwargs)
+        if theme:
+            conn.execute("UPDATE users SET pref=?, theme=? WHERE id=?", (json.dumps(pref), theme, user_id))
+        else:
+            conn.execute("UPDATE users SET pref=? WHERE id=?", (json.dumps(pref), user_id))
+        conn.commit()
 
 
 def get_user(user_id: str) -> Optional[sqlite3.Row]:
-    conn = get_conn()
-    row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
-    conn.close()
-    return row
+    with closing(get_conn()) as conn:
+        return conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
 
 
 # ---------- Pasien ----------
 def list_patients(user_id: str) -> pd.DataFrame:
-    conn = get_conn()
-    df = pd.read_sql(
-        """SELECT p.*, (SELECT COUNT(*) FROM exams e WHERE e.patient_id = p.id) AS n_exams,
-                  (SELECT MAX(e.exam_date) FROM exams e WHERE e.patient_id = p.id) AS last_exam
-           FROM patients p WHERE p.user_id = ? ORDER BY p.name COLLATE NOCASE""",
-        conn, params=(user_id,),
-    )
-    conn.close()
-    return df
+    with closing(get_conn()) as conn:
+        return pd.read_sql(
+            """SELECT p.*, (SELECT COUNT(*) FROM exams e WHERE e.patient_id = p.id) AS n_exams,
+                      (SELECT MAX(e.exam_date) FROM exams e WHERE e.patient_id = p.id) AS last_exam
+               FROM patients p WHERE p.user_id = ? ORDER BY p.name COLLATE NOCASE""",
+            conn, params=(user_id,),
+        )
 
 
 def add_patient(user_id: str, code: str, name: str, birth_year, sex: str, contact: str, med: str) -> tuple[bool, str]:
     if not name.strip():
         return False, "Nama pasien wajib diisi."
     code = (code or "").strip() or f"P-{secrets.token_hex(2).upper()}"
-    conn = get_conn()
-    try:
-        conn.execute(
-            """INSERT INTO patients(id,user_id,code,name,birth_year,sex,contact,med_history,created_at)
-               VALUES(?,?,?,?,?,?,?,?,?)""",
-            (uuid.uuid4().hex, user_id, code, name.strip(), birth_year or None, sex,
-             contact.strip(), med.strip(), datetime.now().isoformat(timespec="seconds")),
-        )
-        conn.commit()
-    except sqlite3.IntegrityError:
-        conn.close()
-        return False, f"Nomor rekam medis “{code}” sudah dipakai di akun ini."
-    conn.close()
+    with closing(get_conn()) as conn:
+        try:
+            conn.execute(
+                """INSERT INTO patients(id,user_id,code,name,birth_year,sex,contact,med_history,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                (uuid.uuid4().hex, user_id, code, name.strip(), birth_year or None, sex,
+                 contact.strip(), med.strip(), datetime.now().isoformat(timespec="seconds")),
+            )
+            conn.commit()
+        except sqlite3.IntegrityError:
+            return False, f"Nomor rekam medis “{code}” sudah dipakai di akun ini."
     log_activity(user_id, "pasien_baru", code)
     return True, f"Pasien {name.strip()} tersimpan."
 
@@ -966,116 +944,107 @@ def update_patient(user_id: str, pid: str, **fields) -> None:
     vals = [fields[k] for k in fields if k in allowed]
     if not sets:
         return
-    conn = get_conn()
-    conn.execute(f"UPDATE patients SET {', '.join(sets)} WHERE id=? AND user_id=?", (*vals, pid, user_id))
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn:
+        conn.execute(f"UPDATE patients SET {', '.join(sets)} WHERE id=? AND user_id=?", (*vals, pid, user_id))
+        conn.commit()
 
 
 def delete_patient(user_id: str, pid: str) -> None:
-    conn = get_conn()
-    conn.execute("DELETE FROM patients WHERE id=? AND user_id=?", (pid, user_id))
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn:
+        conn.execute("DELETE FROM patients WHERE id=? AND user_id=?", (pid, user_id))
+        conn.commit()
     log_activity(user_id, "pasien_hapus", pid)
 
 
 # ---------- Pemeriksaan ----------
 def save_exam(user_id: str, exam: dict, detections: list[dict]) -> str:
     exam_id = exam.get("id") or uuid.uuid4().hex
-    conn = get_conn()
-    conn.execute(
-        """INSERT INTO exams(id,user_id,patient_id,created_at,exam_date,model_version,conf_thr,iou_thr,
-                             file_name,image_path,annot_path,n_detections,max_conf,urgency,synthesis,
-                             o_onset,l_location,d_duration,c_character,a_aggravating,r_relieving,t_timing,
-                             s_severity,bp_systolic,bp_diastolic,pulse_rate,resp_rate,weight_kg,height_cm,bmi,
-                             ai_provider,ai_model,ai_pipeline_version,knowledge_version,agent1_json,agent2_json,
-                             clinician_note,is_demo)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-        (
-            exam_id, user_id, exam.get("patient_id"), datetime.now().isoformat(timespec="seconds"),
-            exam.get("exam_date", datetime.now().strftime("%Y-%m-%d")), exam.get("model_version"),
-            exam.get("conf_thr"), exam.get("iou_thr"), exam.get("file_name"), exam.get("image_path"),
-            exam.get("annot_path"), len(detections), exam.get("max_conf", 0.0), exam.get("urgency"),
-            exam.get("synthesis"), exam.get("o_onset", "-"), exam.get("l_location", "-"),
-            exam.get("d_duration", "-"), exam.get("c_character", "-"), exam.get("a_aggravating", "-"),
-            exam.get("r_relieving", "-"), exam.get("t_timing", "-"), int(exam.get("s_severity", 0) or 0),
-            exam.get("bp_systolic"), exam.get("bp_diastolic"), exam.get("pulse_rate"), exam.get("resp_rate"),
-            exam.get("weight_kg"), exam.get("height_cm"), exam.get("bmi"),
-            exam.get("ai_provider", "groq" if GROQ_CALL_OK else "fallback"),
-            exam.get("ai_model", GROQ_MODEL_NAME if GROQ_CALL_OK else ""),
-            exam.get("ai_pipeline_version", AI_PIPELINE_VERSION),
-            exam.get("knowledge_version", KNOWLEDGE_VERSION),
-            exam.get("agent1_json", ""), exam.get("agent2_json", ""),
-            exam.get("clinician_note", ""), int(exam.get("is_demo", 0)),
-        ),
-    )
-    for d in detections:
+    call_ok = _groq_state()["call_ok"]
+    with closing(get_conn()) as conn:
         conn.execute(
-            "INSERT INTO detections(id,exam_id,user_id,label,confidence,x1,y1,x2,y2) VALUES(?,?,?,?,?,?,?,?,?)",
-            (uuid.uuid4().hex, exam_id, user_id, d["label"], float(d["confidence"]),
-             d.get("x1"), d.get("y1"), d.get("x2"), d.get("y2")),
+            """INSERT INTO exams(id,user_id,patient_id,created_at,exam_date,model_version,conf_thr,iou_thr,
+                                 file_name,image_path,annot_path,n_detections,max_conf,urgency,synthesis,
+                                 o_onset,l_location,d_duration,c_character,a_aggravating,r_relieving,t_timing,
+                                 s_severity,bp_systolic,bp_diastolic,pulse_rate,resp_rate,weight_kg,height_cm,bmi,
+                                 ai_provider,ai_model,ai_pipeline_version,knowledge_version,agent1_json,agent2_json,
+                                 clinician_note,is_demo)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                exam_id, user_id, exam.get("patient_id"), datetime.now().isoformat(timespec="seconds"),
+                exam.get("exam_date", datetime.now().strftime("%Y-%m-%d")), exam.get("model_version"),
+                exam.get("conf_thr"), exam.get("iou_thr"), exam.get("file_name"), exam.get("image_path"),
+                exam.get("annot_path"), len(detections), exam.get("max_conf", 0.0), exam.get("urgency"),
+                exam.get("synthesis"), exam.get("o_onset", "-"), exam.get("l_location", "-"),
+                exam.get("d_duration", "-"), exam.get("c_character", "-"), exam.get("a_aggravating", "-"),
+                exam.get("r_relieving", "-"), exam.get("t_timing", "-"), int(exam.get("s_severity", 0) or 0),
+                exam.get("bp_systolic"), exam.get("bp_diastolic"), exam.get("pulse_rate"), exam.get("resp_rate"),
+                exam.get("weight_kg"), exam.get("height_cm"), exam.get("bmi"),
+                exam.get("ai_provider", "groq" if call_ok else "fallback"),
+                exam.get("ai_model", GROQ_MODEL_NAME if call_ok else ""),
+                exam.get("ai_pipeline_version", AI_PIPELINE_VERSION),
+                exam.get("knowledge_version", KNOWLEDGE_VERSION),
+                exam.get("agent1_json", ""), exam.get("agent2_json", ""),
+                exam.get("clinician_note", ""), int(exam.get("is_demo", 0)),
+            ),
         )
-    conn.commit()
-    conn.close()
+        for d in detections:
+            conn.execute(
+                "INSERT INTO detections(id,exam_id,user_id,label,confidence,x1,y1,x2,y2) VALUES(?,?,?,?,?,?,?,?,?)",
+                (uuid.uuid4().hex, exam_id, user_id, d["label"], float(d["confidence"]),
+                 d.get("x1"), d.get("y1"), d.get("x2"), d.get("y2")),
+            )
+        conn.commit()
     return exam_id
 
 
 def load_exams(user_id: str, patient_id: Optional[str] = None) -> pd.DataFrame:
-    conn = get_conn()
-    q = """SELECT e.*, p.name AS patient_name, p.code AS patient_code,
-                  (SELECT GROUP_CONCAT(d.label, ', ') FROM detections d WHERE d.exam_id = e.id) AS labels
-           FROM exams e LEFT JOIN patients p ON p.id = e.patient_id
-           WHERE e.user_id = ?"""
-    params: list = [user_id]
-    if patient_id:
-        q += " AND e.patient_id = ?"
-        params.append(patient_id)
-    q += " ORDER BY e.created_at DESC"
-    df = pd.read_sql(q, conn, params=tuple(params))
-    conn.close()
-    return df
+    with closing(get_conn()) as conn:
+        q = """SELECT e.*, p.name AS patient_name, p.code AS patient_code,
+                      (SELECT GROUP_CONCAT(d.label, ', ') FROM detections d WHERE d.exam_id = e.id) AS labels
+               FROM exams e LEFT JOIN patients p ON p.id = e.patient_id
+               WHERE e.user_id = ?"""
+        params: list = [user_id]
+        if patient_id:
+            q += " AND e.patient_id = ?"
+            params.append(patient_id)
+        q += " ORDER BY e.created_at DESC"
+        return pd.read_sql(q, conn, params=tuple(params))
 
 
 def load_detections(user_id: str) -> pd.DataFrame:
-    conn = get_conn()
-    df = pd.read_sql(
-        """SELECT d.*, e.exam_date, e.s_severity, e.model_version, e.is_demo, e.patient_id
-           FROM detections d JOIN exams e ON e.id = d.exam_id
-           WHERE d.user_id = ?""",
-        conn, params=(user_id,),
-    )
-    conn.close()
-    return df
+    with closing(get_conn()) as conn:
+        return pd.read_sql(
+            """SELECT d.*, e.exam_date, e.s_severity, e.model_version, e.is_demo, e.patient_id
+               FROM detections d JOIN exams e ON e.id = d.exam_id
+               WHERE d.user_id = ?""",
+            conn, params=(user_id,),
+        )
 
 
 def get_exam(user_id: str, exam_id: str) -> Optional[dict]:
-    conn = get_conn()
-    row = conn.execute(
-        """SELECT e.*, p.name AS patient_name, p.code AS patient_code, p.birth_year, p.sex
-           FROM exams e LEFT JOIN patients p ON p.id = e.patient_id
-           WHERE e.id=? AND e.user_id=?""",
-        (exam_id, user_id),
-    ).fetchone()
-    if row is None:
-        conn.close()
-        return None
-    dets = conn.execute(
-        "SELECT label, confidence FROM detections WHERE exam_id=? AND user_id=? ORDER BY confidence DESC",
-        (exam_id, user_id),
-    ).fetchall()
-    conn.close()
+    with closing(get_conn()) as conn:
+        row = conn.execute(
+            """SELECT e.*, p.name AS patient_name, p.code AS patient_code, p.birth_year, p.sex
+               FROM exams e LEFT JOIN patients p ON p.id = e.patient_id
+               WHERE e.id=? AND e.user_id=?""",
+            (exam_id, user_id),
+        ).fetchone()
+        if row is None:
+            return None
+        dets = conn.execute(
+            "SELECT label, confidence FROM detections WHERE exam_id=? AND user_id=? ORDER BY confidence DESC",
+            (exam_id, user_id),
+        ).fetchall()
     out = dict(row)
     out["detections"] = [dict(d) for d in dets]
     return out
 
 
 def delete_exam(user_id: str, exam_id: str) -> None:
-    conn = get_conn()
-    row = conn.execute("SELECT image_path, annot_path FROM exams WHERE id=? AND user_id=?", (exam_id, user_id)).fetchone()
-    conn.execute("DELETE FROM exams WHERE id=? AND user_id=?", (exam_id, user_id))
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn:
+        row = conn.execute("SELECT image_path, annot_path FROM exams WHERE id=? AND user_id=?", (exam_id, user_id)).fetchone()
+        conn.execute("DELETE FROM exams WHERE id=? AND user_id=?", (exam_id, user_id))
+        conn.commit()
     if row:
         for p in (row["image_path"], row["annot_path"]):
             try:
@@ -1087,12 +1056,11 @@ def delete_exam(user_id: str, exam_id: str) -> None:
 
 
 def wipe_user_data(user_id: str) -> None:
-    conn = get_conn()
-    conn.execute("DELETE FROM detections WHERE user_id=?", (user_id,))
-    conn.execute("DELETE FROM exams WHERE user_id=?", (user_id,))
-    conn.execute("DELETE FROM patients WHERE user_id=?", (user_id,))
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn:
+        conn.execute("DELETE FROM detections WHERE user_id=?", (user_id,))
+        conn.execute("DELETE FROM exams WHERE user_id=?", (user_id,))
+        conn.execute("DELETE FROM patients WHERE user_id=?", (user_id,))
+        conn.commit()
     folder = IMG_DIR / user_id
     if folder.exists():
         for f in folder.glob("*"):
@@ -1100,78 +1068,78 @@ def wipe_user_data(user_id: str) -> None:
                 f.unlink()
             except OSError:
                 pass
+        try:
+            folder.rmdir()
+        except OSError:
+            pass
     log_activity(user_id, "hapus_semua_data", "")
 
 
 def delete_account(user_id: str) -> None:
     wipe_user_data(user_id)
-    conn = get_conn()
-    conn.execute("DELETE FROM users WHERE id=?", (user_id,))
-    conn.commit()
-    conn.close()
+    with closing(get_conn()) as conn:
+        conn.execute("DELETE FROM users WHERE id=?", (user_id,))
+        conn.commit()
 
 
 def migrate_legacy() -> Optional[str]:
     if meta_get("legacy_migrated") == "1" or not LEGACY_DB.exists() or LEGACY_DB.resolve() == DB_FILE.resolve():
         return None
     try:
-        old = sqlite3.connect(LEGACY_DB)
-        old.row_factory = sqlite3.Row
-        tables = {r["name"] for r in old.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if not {"users", "emr_logs"} <= tables:
-            old.close()
-            meta_set("legacy_migrated", "1")
-            return None
+        with closing(sqlite3.connect(LEGACY_DB)) as old:
+            old.row_factory = sqlite3.Row
+            tables = {r["name"] for r in old.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if not {"users", "emr_logs"} <= tables:
+                meta_set("legacy_migrated", "1")
+                return None
 
-        conn = get_conn()
-        id_map: dict[str, str] = {}
-        n_user = n_exam = 0
-        for u in old.execute("SELECT * FROM users"):
-            exists = conn.execute("SELECT id FROM users WHERE username=?", (u["username"],)).fetchone()
-            if exists:
-                id_map[u["username"]] = exists["id"]
-                continue
-            uid = uuid.uuid4().hex
-            id_map[u["username"]] = uid
-            conn.execute(
-                """INSERT INTO users(id,username,pw_hash,pw_salt,iterations,full_name,role,institution,
-                                     is_admin,theme,pref,created_at)
-                   VALUES(?,?,?,?,0,?,?,'',0,'terang','{}',?)""",
-                (uid, u["username"], u["password"], "", u["full_name"], u["role"],
-                 datetime.now().isoformat(timespec="seconds")),
-            )
-            n_user += 1
+            with closing(get_conn()) as conn:
+                id_map: dict[str, str] = {}
+                n_user = n_exam = 0
+                for u in old.execute("SELECT * FROM users"):
+                    exists = conn.execute("SELECT id FROM users WHERE username=?", (u["username"],)).fetchone()
+                    if exists:
+                        id_map[u["username"]] = exists["id"]
+                        continue
+                    uid = uuid.uuid4().hex
+                    id_map[u["username"]] = uid
+                    conn.execute(
+                        """INSERT INTO users(id,username,pw_hash,pw_salt,iterations,full_name,role,institution,
+                                             is_admin,theme,pref,created_at)
+                           VALUES(?,?,?,?,0,?,?,'',0,'terang','{}',?)""",
+                        (uid, u["username"], u["password"], "", u["full_name"], u["role"],
+                         datetime.now().isoformat(timespec="seconds")),
+                    )
+                    n_user += 1
 
-        for r in old.execute("SELECT * FROM emr_logs"):
-            uid = id_map.get(r["user_id"])
-            if not uid:
-                continue
-            exam_id = uuid.uuid4().hex
-            label = (r["lesi_terdeteksi"] or "").strip()
-            conf = float(r["confidence"] or 0)
-            has_det = label and label.lower() != "tidak terdeteksi"
-            conn.execute(
-                """INSERT INTO exams(id,user_id,patient_id,created_at,exam_date,model_version,conf_thr,iou_thr,
-                                     file_name,image_path,annot_path,n_detections,max_conf,urgency,synthesis,
-                                     o_onset,l_location,d_duration,c_character,a_aggravating,r_relieving,
-                                     t_timing,s_severity,clinician_note,is_demo)
-                   VALUES(?,?,NULL,?,?,?,NULL,NULL,?,NULL,NULL,?,?,?,?,?,?,?,?,?,?,?,?,'',0)""",
-                (exam_id, uid, f"{r['tanggal']}T{r['waktu']}", r["tanggal"], r["model_version"],
-                 r["nama_file"], 1 if has_det else 0, conf,
-                 LESION_INFO.get(label.lower(), {}).get("urgensi", "Rendah"),
-                 r["suspek_diagnosis"], r["o_onset"], r["l_location"], r["d_duration"], r["c_character"],
-                 r["a_aggravating"], r["r_relieving"], r["t_timing"], int(r["s_severity"] or 0)),
-            )
-            if has_det:
-                conn.execute(
-                    "INSERT INTO detections(id,exam_id,user_id,label,confidence) VALUES(?,?,?,?,?)",
-                    (uuid.uuid4().hex, exam_id, uid, label, conf),
-                )
-            n_exam += 1
+                for r in old.execute("SELECT * FROM emr_logs"):
+                    uid = id_map.get(r["user_id"])
+                    if not uid:
+                        continue
+                    exam_id = uuid.uuid4().hex
+                    label = (r["lesi_terdeteksi"] or "").strip()
+                    conf = float(r["confidence"] or 0)
+                    has_det = bool(label and label.lower() != "tidak terdeteksi")
+                    conn.execute(
+                        """INSERT INTO exams(id,user_id,patient_id,created_at,exam_date,model_version,conf_thr,iou_thr,
+                                             file_name,image_path,annot_path,n_detections,max_conf,urgency,synthesis,
+                                             o_onset,l_location,d_duration,c_character,a_aggravating,r_relieving,
+                                             t_timing,s_severity,clinician_note,is_demo)
+                           VALUES(?,?,NULL,?,?,?,NULL,NULL,?,NULL,NULL,?,?,?,?,?,?,?,?,?,?,?,?,'',0)""",
+                        (exam_id, uid, f"{r['tanggal']}T{r['waktu']}", r["tanggal"], r["model_version"],
+                         r["nama_file"], 1 if has_det else 0, conf,
+                         LESION_INFO.get(label.lower(), {}).get("urgensi", "Rendah"),
+                         r["suspek_diagnosis"], r["o_onset"], r["l_location"], r["d_duration"], r["c_character"],
+                         r["a_aggravating"], r["r_relieving"], r["t_timing"], int(r["s_severity"] or 0)),
+                    )
+                    if has_det:
+                        conn.execute(
+                            "INSERT INTO detections(id,exam_id,user_id,label,confidence) VALUES(?,?,?,?,?)",
+                            (uuid.uuid4().hex, exam_id, uid, label, conf),
+                        )
+                    n_exam += 1
 
-        conn.commit()
-        conn.close()
-        old.close()
+                conn.commit()
         meta_set("legacy_migrated", "1")
         if n_user or n_exam:
             return f"Data versi lama dipindahkan: {n_user} akun, {n_exam} pemeriksaan."
@@ -1208,7 +1176,7 @@ def run_inference(model, image: Image.Image, conf: float, iou: float) -> tuple[l
     plotted = res.plot()
     annotated = Image.fromarray(plotted[:, :, ::-1])
     dets = []
-    for b in res.boxes:
+    for b in (res.boxes or []):
         xy = b.xyxy[0].tolist()
         dets.append({
             "label": res.names[int(b.cls[0].item())],
@@ -1299,20 +1267,22 @@ def fallback_synthesize(detections: list[dict], anam: dict) -> str:
 def agent1_anamnesis(anam: dict) -> str:
     """Kecerdasan 1: Mensintesis suspek diagnosis murni dari data Anamnesis (OLD CARTS)."""
     if MODEL_AI is None:
+        _groq_state()["call_ok"] = False
         return "Kecerdasan 1 tidak aktif (Groq API Key tidak tersedia)."
-    
+
     sev = int(anam.get("s_severity", 0) or 0)
     anam_payload = f"""
-    - Onset: {anam.get("o_onset", "-")}
-    - Lokasi: {anam.get("l_location", "-")}
-    - Durasi: {anam.get("d_duration", "-")}
-    - Karakteristik: {anam.get("c_character", "-")}
-    - Memperberat: {anam.get("a_aggravating", "-")}
-    - Meredakan: {anam.get("r_relieving", "-")}
-    - Skala Nyeri (VAS): {sev}/10
+- Onset: {anam.get("o_onset", "-")}
+- Lokasi: {anam.get("l_location", "-")}
+- Durasi: {anam.get("d_duration", "-")}
+- Karakteristik: {anam.get("c_character", "-")}
+- Memperberat: {anam.get("a_aggravating", "-")}
+- Meredakan: {anam.get("r_relieving", "-")}
+- Waktu: {anam.get("t_timing", "-")}
+- Skala Nyeri (VAS): {sev}/10
     """
     prompt = f"""
-    Tugas Anda HANYA menganalisis keluhan pasien berikut tanpa melihat gambar klinis, 
+    Tugas Anda HANYA menganalisis keluhan pasien berikut tanpa melihat gambar klinis,
     lalu berikan 1-2 suspek diagnosis awal berdasarkan gejala tersebut.
 
     DATA ANAMNESIS:
@@ -1325,7 +1295,7 @@ def agent1_anamnesis(anam: dict) -> str:
             {"role": "system", "content": "Anda adalah KECERDASAN 1 (Ahli Analisis Anamnesis) untuk sistem skrining kedokteran gigi."},
             {"role": "user", "content": prompt},
         ],
-        max_tokens=700,
+        max_tokens=1200,
     )
     if text:
         return text
@@ -1335,8 +1305,9 @@ def agent1_anamnesis(anam: dict) -> str:
 def agent2_sync(agent1_text: str, detections: list[dict]) -> str:
     """Kecerdasan 2: Mensinkronisasi suspek dari Kecerdasan 1 dengan deteksi visual YOLO."""
     if MODEL_AI is None:
+        _groq_state()["call_ok"] = False
         return "Kecerdasan 2 tidak aktif."
-    
+
     if not detections:
         distribusi = "Tidak ada lesi terdeteksi secara visual pada gambar ini."
     else:
@@ -1344,7 +1315,7 @@ def agent2_sync(agent1_text: str, detections: list[dict]) -> str:
             f"- Lesi {d['label']} (Keyakinan: {d['confidence']*100:.1f}%)"
             for d in detections
         )
-        
+
     prompt = f"""
     Anda menerima Suspek Diagnosis Awal dari Kecerdasan 1 (berbasis anamnesis) dan Hasil Deteksi dari model YOLO (berbasis foto).
 
@@ -1355,25 +1326,33 @@ def agent2_sync(agent1_text: str, detections: list[dict]) -> str:
     {distribusi}
 
     Tugas Anda:
-    1. Sinkronkan apakah hasil visual YOLO mengonfirmasi, membantah, atau menambah informasi dari suspek awal Kecerdasan 1.
-    2. Berikan SINTESIS KLINIS AKHIR (1-2 paragraf profesional berbahasa Indonesia).
-    3. Bedakan antara probabilitas diagnosis dan angka keyakinan objek YOLO.
+1. Sinkronkan apakah hasil visual YOLO mengonfirmasi, membantah, atau menambah informasi dari suspek awal Kecerdasan 1.
+2. Berikan SINTESIS KLINIS AKHIR (1-2 paragraf profesional berbahasa Indonesia).
+3. Bedakan antara probabilitas diagnosis dan angka keyakinan objek YOLO.
     """
     text, error = groq_chat(
         [
             {"role": "system", "content": "Anda adalah KECERDASAN 2 (Ahli Sinkronisasi Klinis). Jangan menyatakan diagnosis definitif, sebutkan sebagai kemungkinan. Jika data kurang, sarankan pemeriksaan klinis."},
             {"role": "user", "content": prompt},
         ],
-        max_tokens=700,
+        max_tokens=1200,
     )
     if text:
-        return text.replace('\n', '<br>')
+        return esc_multiline(text)
     return f"Kecerdasan 2 tidak tersedia: {error}. Sistem menggunakan fallback berbasis aturan."
 
 
 # ============================================================
 # 5. UTILITAS
 # ============================================================
+def esc(val: Any) -> str:
+    return html.escape(str(val if val is not None else ""), quote=True)
+
+
+def esc_multiline(val: Any) -> str:
+    return esc(val).replace("\n", "<br>")
+
+
 def show_image(img, caption: str = "") -> None:
     try:
         st.image(img, caption=caption or None, width="stretch")
@@ -1407,7 +1386,8 @@ def store_image(user_id: str, exam_id: str, img: Image.Image, kind: str) -> str:
 def load_stored(path: Optional[str]) -> Optional[Image.Image]:
     if path and Path(path).exists():
         try:
-            return Image.open(path)
+            with Image.open(path) as im:
+                return im.copy()
         except Exception:  # noqa: BLE001
             return None
     return None
@@ -1425,7 +1405,7 @@ def img_to_b64(path: Optional[str], max_px: int = 900) -> Optional[str]:
 
 
 def pill(text: str, tone: str = "neutral") -> str:
-    return f"<span class='pill {tone}'>{text}</span>"
+    return f"<span class='pill {tone}'>{esc(text)}</span>"
 
 
 def urgency_tone(u: Optional[str]) -> str:
@@ -1461,14 +1441,14 @@ def bmi_category(bmi: Optional[float], age_years: Optional[int] = None) -> tuple
 
 
 def page_head(title: str, subtitle: str) -> None:
-    st.markdown(f"<div class='page-head'><h1>{title}</h1><p>{subtitle}</p></div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='page-head'><h1>{esc(title)}</h1><p>{esc(subtitle)}</p></div>", unsafe_allow_html=True)
 
 
 def kpi(label: str, value: str, sub: str = "", color: str = "text") -> None:
     st.markdown(
-        f"<div class='kpi'><p class='label'>{label}</p>"
-        f"<p class='value' style='color:var(--{color})'>{value}</p>"
-        f"<p class='sub'>{sub}</p></div>",
+        f"<div class='kpi'><p class='label'>{esc(label)}</p>"
+        f"<p class='value' style='color:var(--{color})'>{esc(value)}</p>"
+        f"<p class='sub'>{esc(sub)}</p></div>",
         unsafe_allow_html=True,
     )
 
@@ -1478,38 +1458,49 @@ def build_report_html(exam: dict, clinician: str, institution: str) -> str:
     img_block = (f"<img src='data:image/jpeg;base64,{b64}' alt='Citra pemeriksaan'>"
                  if b64 else "<p class='muted'>Citra tidak tersimpan pada pemeriksaan ini.</p>")
     rows = "".join(
-        f"<tr><td>{d['label']}</td><td>{LESION_INFO.get(d['label'].lower(), {}).get('nama_klinis', '—')}</td>"
+        f"<tr><td>{esc(d['label'])}</td><td>{esc(LESION_INFO.get(d['label'].lower(), {}).get('nama_klinis', '—'))}</td>"
         f"<td class='num'>{d['confidence']*100:.1f}%</td></tr>"
         for d in exam.get("detections", [])
     ) or "<tr><td colspan='3' class='muted'>Tidak ada anomali terdeteksi.</td></tr>"
 
     olds = [("Onset", "o_onset"), ("Lokasi", "l_location"), ("Durasi", "d_duration"), ("Karakter", "c_character"),
             ("Memperberat", "a_aggravating"), ("Meredakan", "r_relieving"), ("Waktu", "t_timing")]
-    anam_rows = "".join(f"<tr><th>{lab}</th><td>{exam.get(k) or '—'}</td></tr>" for lab, k in olds)
-    anam_rows += f"<tr><th>Skala nyeri</th><td>{exam.get('s_severity', 0)}/10</td></tr>"
+    anam_rows = "".join(f"<tr><th>{esc(lab)}</th><td>{esc(exam.get(k) or '—')}</td></tr>" for lab, k in olds)
+    anam_rows += f"<tr><th>Skala nyeri</th><td>{int(exam.get('s_severity', 0) or 0)}/10</td></tr>"
+
+    age_years = None
+    if pd.notna(exam.get("birth_year")):
+        try:
+            age_years = max(0, datetime.now().year - int(exam["birth_year"]))
+        except (TypeError, ValueError):
+            age_years = None
 
     has_vitals = any(exam.get(k) for k in
                      ("bp_systolic", "bp_diastolic", "pulse_rate", "resp_rate", "weight_kg", "height_cm", "bmi"))
     vital_section = ""
     if has_vitals:
-        cat, _ = bmi_category(exam.get("bmi"))
+        cat, _ = bmi_category(exam.get("bmi"), age_years)
         bmi_txt = f"{exam['bmi']:.1f} kg/m² ({cat})" if exam.get("bmi") else "—"
         vital_rows = (
-            f"<tr><th>Tekanan darah</th><td>{exam.get('bp_systolic') or '—'}/{exam.get('bp_diastolic') or '—'} mmHg</td></tr>"
-            f"<tr><th>Nadi</th><td>{exam.get('pulse_rate') or '—'} x/menit</td></tr>"
-            f"<tr><th>Frekuensi napas</th><td>{exam.get('resp_rate') or '—'} x/menit</td></tr>"
-            f"<tr><th>Berat badan</th><td>{exam.get('weight_kg') or '—'} kg</td></tr>"
-            f"<tr><th>Tinggi badan</th><td>{exam.get('height_cm') or '—'} cm</td></tr>"
-            f"<tr><th>Indeks massa tubuh (IMT)</th><td>{bmi_txt}</td></tr>"
+            f"<tr><th>Tekanan darah</th><td>{esc(exam.get('bp_systolic') or '—')}/{esc(exam.get('bp_diastolic') or '—')} mmHg</td></tr>"
+            f"<tr><th>Nadi</th><td>{esc(exam.get('pulse_rate') or '—')} x/menit</td></tr>"
+            f"<tr><th>Frekuensi napas</th><td>{esc(exam.get('resp_rate') or '—')} x/menit</td></tr>"
+            f"<tr><th>Berat badan</th><td>{esc(exam.get('weight_kg') or '—')} kg</td></tr>"
+            f"<tr><th>Tinggi badan</th><td>{esc(exam.get('height_cm') or '—')} cm</td></tr>"
+            f"<tr><th>Indeks massa tubuh (IMT)</th><td>{esc(bmi_txt)}</td></tr>"
         )
         vital_section = f"<h2>Tanda-tanda vital</h2>\n<table>{vital_rows}</table>"
 
     demo_note = ("<p class='warn'>Pemeriksaan ini dijalankan dalam mode demo. Kotak deteksi merupakan simulasi, "
                  "bukan keluaran model AI.</p>") if exam.get("is_demo") else ""
 
+    birth_txt = str(int(exam["birth_year"])) if pd.notna(exam.get("birth_year")) else "—"
+    synth_html = exam.get("synthesis") or "—"
+    note_html = f"<h2>Catatan pemeriksa</h2><p>{esc_multiline(exam.get('clinician_note'))}</p>" if exam.get("clinician_note") else ""
+
     return f"""<!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8">
-<title>Laporan Skrining {exam.get('id','')[:8].upper()}</title>
+<title>Laporan Skrining {esc(exam.get('id','')[:8].upper())}</title>
 <style>
   @page {{ margin: 18mm; }}
   body {{ font-family: -apple-system, 'Segoe UI', Roboto, sans-serif; color: #14201d; line-height: 1.55; max-width: 800px; margin: 0 auto; padding: 24px; }}
@@ -1531,15 +1522,15 @@ def build_report_html(exam: dict, clinician: str, institution: str) -> str:
 </style></head><body>
 <header>
   <div><div class="mark">Mammouth</div><div class="muted" style="font-size:.8rem">Laporan skrining rongga mulut</div></div>
-  <div class="meta">No. {exam.get('id','')[:8].upper()}<br>{exam.get('exam_date','')}</div>
+  <div class="meta">No. {esc(exam.get('id','')[:8].upper())}<br>{esc(exam.get('exam_date',''))}</div>
 </header>
 {demo_note}
 <h2>Identitas</h2>
 <table>
-  <tr><th>Pasien</th><td>{exam.get('patient_name') or 'Tanpa identitas'} ({exam.get('patient_code') or '—'})</td></tr>
-  <tr><th>Tahun lahir</th><td>{exam.get('birth_year') or '—'}</td></tr>
-  <tr><th>Jenis kelamin</th><td>{exam.get('sex') or '—'}</td></tr>
-  <tr><th>Pemeriksa</th><td>{clinician}{(' · ' + institution) if institution else ''}</td></tr>
+  <tr><th>Pasien</th><td>{esc(exam.get('patient_name') or 'Tanpa identitas')} ({esc(exam.get('patient_code') or '—')})</td></tr>
+  <tr><th>Tahun lahir</th><td>{esc(birth_txt)}</td></tr>
+  <tr><th>Jenis kelamin</th><td>{esc(exam.get('sex') or '—')}</td></tr>
+  <tr><th>Pemeriksa</th><td>{esc(clinician)}{(' · ' + esc(institution)) if institution else ''}</td></tr>
 </table>
 {vital_section}
 <h2>Citra dan temuan</h2>
@@ -1551,13 +1542,13 @@ def build_report_html(exam: dict, clinician: str, institution: str) -> str:
 <h2>Anamnesis OLD CARTS</h2>
 <table>{anam_rows}</table>
 <h2>Sintesis klinis (Berbasis AI)</h2>
-<div class="synth">{exam.get('synthesis') or '—'}</div>
-{f"<h2>Catatan pemeriksa</h2><p>{exam.get('clinician_note')}</p>" if exam.get('clinician_note') else ""}
-<div class="sign">Tingkat prioritas: <strong>{exam.get('urgency') or '—'}</strong><br><br><br>
-  ______________________________<br>{clinician}</div>
+<div class="synth">{synth_html}</div>
+{note_html}
+<div class="sign">Tingkat prioritas: <strong>{esc(exam.get('urgency') or '—')}</strong><br><br><br>
+  ______________________________<br>{esc(clinician)}</div>
 <footer>
-  Dihasilkan oleh Mammouth v{APP_VERSION} · model {exam.get('model_version') or '—'} ·
-  ambang keyakinan {exam.get('conf_thr') or '—'} / IoU {exam.get('iou_thr') or '—'}.
+  Dihasilkan oleh Mammouth v{APP_VERSION} · model {esc(exam.get('model_version') or '—')} ·
+  ambang keyakinan {esc(exam.get('conf_thr') or '—')} / IoU {esc(exam.get('iou_thr') or '—')}.
   Laporan ini adalah alat bantu skrining. Diagnosis akhir ditegakkan oleh dokter gigi melalui pemeriksaan langsung.
 </footer></body></html>"""
 
@@ -1684,7 +1675,8 @@ def render_login() -> None:
                             st.session_state.user = dict(row)
                             st.session_state.theme = row["theme"] or "terang"
                             pref = json.loads(row["pref"] or "{}")
-                            st.session_state.model_version = pref.get("model_version", "YOLOv8")
+                            mv = pref.get("model_version", "YOLOv8")
+                            st.session_state.model_version = mv if mv in MODEL_FILES else "YOLOv8"
                             st.session_state.conf_thr = pref.get("conf_thr", 0.25)
                             st.session_state.iou_thr = pref.get("iou_thr", 0.45)
                             st.session_state.login_fails = 0
@@ -1750,8 +1742,9 @@ def render_sidebar(user: dict, weights: Optional[Path]) -> None:
         st.markdown("---")
         st.markdown("**Model**")
         versions = list(MODEL_FILES.keys())
+        cur_mv = st.session_state.model_version if st.session_state.model_version in versions else versions[0]
         st.session_state.model_version = st.selectbox(
-            "Arsitektur", versions, index=versions.index(st.session_state.model_version),
+            "Arsitektur", versions, index=versions.index(cur_mv),
             label_visibility="collapsed",
         )
         if weights:
@@ -1766,8 +1759,8 @@ def render_sidebar(user: dict, weights: Optional[Path]) -> None:
 
         st.markdown("---")
         st.markdown(
-            f"""<div class="who"><p class="name">{user['full_name']}</p>
-                <p class="role">{user.get('role') or 'Klinisi'}{' · admin' if user.get('is_admin') else ''}</p></div>""",
+            f"""<div class="who"><p class="name">{esc(user['full_name'])}</p>
+                <p class="role">{esc(user.get('role') or 'Klinisi')}{' · admin' if user.get('is_admin') else ''}</p></div>""",
             unsafe_allow_html=True,
         )
         c1, c2 = st.columns(2)
@@ -1781,7 +1774,7 @@ def render_sidebar(user: dict, weights: Optional[Path]) -> None:
                 set_user_pref(user["id"], model_version=st.session_state.model_version,
                               conf_thr=st.session_state.conf_thr, iou_thr=st.session_state.iou_thr)
                 log_activity(user["id"], "logout", "")
-                for k in ["user", "anamnesis", "active_patient", "last_batch", "open_exam"]:
+                for k in ["user", "anamnesis", "vitals", "active_patient", "last_batch", "open_exam"]:
                     st.session_state[k] = DEFAULTS[k]
                 st.rerun()
 
@@ -1838,11 +1831,12 @@ def page_overview(user: dict) -> None:
             with st.container(border=True):
                 a, b = st.columns([3, 1])
                 with a:
-                    who = row["patient_name"] or "Tanpa identitas pasien"
-                    labels = row["labels"] or "Tidak ada temuan"
+                    who = esc(row["patient_name"] or "Tanpa identitas pasien")
+                    labels = esc(row["labels"] or "Tidak ada temuan")
+                    fname = esc(row["file_name"] or "—")
                     st.markdown(
                         f"**{who}** &nbsp; {pill(row['urgency'] or 'Rendah', urgency_tone(row['urgency']))}<br>"
-                        f"<span class='det-sub'>{row['exam_date']} · {labels} · {row['file_name'] or '—'}</span>",
+                        f"<span class='det-sub'>{esc(row['exam_date'])} · {labels} · {fname}</span>",
                         unsafe_allow_html=True,
                     )
                 with b:
@@ -1877,7 +1871,7 @@ def page_overview(user: dict) -> None:
         for level in ["Tinggi", "Sedang–Tinggi", "Sedang", "Rendah"]:
             if level in counts:
                 st.markdown(
-                    f"<div class='det-row'><span class='det-name'>{level}</span>"
+                    f"<div class='det-row'><span class='det-name'>{esc(level)}</span>"
                     f"{pill(str(counts[level]) + ' pemeriksaan', urgency_tone(level))}</div>",
                     unsafe_allow_html=True,
                 )
@@ -2087,11 +2081,12 @@ def page_screening(user: dict, model, weights: Optional[Path]) -> None:
         anam = st.session_state.anamnesis
         vit = st.session_state.vitals
         results_view = []
-        
+
         # --- 1. Eksekusi Kecerdasan 1 (Anamnesis Saja) ---
         bar = st.progress(0.0, text="Kecerdasan 1: Menganalisis Suspek Anamnesis...")
         hasil_agen1 = agent1_anamnesis(anam) if not demo else "Mode Demo: Suspek Anamnesis disimulasikan."
-        
+        agen1_ok = False if demo else _groq_state()["call_ok"]
+
         for i, (img, fname) in enumerate(zip(processed, names), start=1):
             bar.progress((i - 0.5) / len(processed), text=f"Kecerdasan YOLO: Mendeteksi Lesi pada {fname}...")
             try:
@@ -2104,10 +2099,15 @@ def page_screening(user: dict, model, weights: Optional[Path]) -> None:
                 continue
 
             # --- 2. Eksekusi Kecerdasan 2 (Sinkronisasi Suspek 1 + Temuan YOLO) ---
-            bar.progress((i - 0.2) / len(processed), text=f"Kecerdasan 2: Mensinkronisasi Suspek dengan Gambar...")
-            hasil_agen2 = agent2_sync(hasil_agen1, dets) if not demo else fallback_synthesize(dets, anam)
-            if not demo and not GROQ_CALL_OK:
-                hasil_agen2 = fallback_synthesize(dets, anam)
+            bar.progress((i - 0.2) / len(processed), text="Kecerdasan 2: Mensinkronisasi Suspek dengan Gambar...")
+            if demo or not agen1_ok:
+                hasil_agen2 = esc(fallback_synthesize(dets, anam))
+                groq_used = False
+            else:
+                hasil_agen2 = agent2_sync(hasil_agen1, dets)
+                groq_used = _groq_state()["call_ok"]
+                if not groq_used:
+                    hasil_agen2 = esc(fallback_synthesize(dets, anam))
 
             exam_id = uuid.uuid4().hex
             labels = [d["label"] for d in dets]
@@ -2124,8 +2124,8 @@ def page_screening(user: dict, model, weights: Optional[Path]) -> None:
                 "max_conf": max([d["confidence"] for d in dets], default=0.0),
                 "urgency": urgency_of(labels, int(anam.get("s_severity", 0) or 0)),
                 "synthesis": hasil_agen2,
-                "ai_provider": "groq" if MODEL_AI else "fallback",
-                "ai_model": GROQ_MODEL_NAME if MODEL_AI else "",
+                "ai_provider": "groq" if groq_used else "fallback",
+                "ai_model": GROQ_MODEL_NAME if groq_used else "",
                 "ai_pipeline_version": AI_PIPELINE_VERSION,
                 "knowledge_version": KNOWLEDGE_VERSION,
                 "agent1_json": hasil_agen1,
@@ -2148,6 +2148,19 @@ def page_screening(user: dict, model, weights: Optional[Path]) -> None:
         for r in results_view:
             render_result(user, r["exam"], r["dets"], r["annotated"])
 
+    elif st.session_state.last_batch:
+        saved_items = []
+        for eid in st.session_state.last_batch:
+            ex = get_exam(user["id"], eid)
+            if ex:
+                ann = load_stored(ex.get("annot_path")) or load_stored(ex.get("image_path"))
+                if ann is not None:
+                    saved_items.append((ex, ex.get("detections", []), ann))
+        if saved_items:
+            st.markdown("### Hasil terakhir")
+            for ex, dets_saved, ann in saved_items:
+                render_result(user, ex, dets_saved, ann)
+
 
 def render_result(user: dict, exam: dict, dets: list[dict], annotated: Image.Image) -> None:
     with st.container(border=True):
@@ -2167,8 +2180,8 @@ def render_result(user: dict, exam: dict, dets: list[dict], annotated: Image.Ima
                     info = LESION_INFO.get(d["label"].lower(), {})
                     pct = d["confidence"] * 100
                     st.markdown(
-                        f"<div class='det-row'><div><div class='det-name'>{info.get('nama_klinis', d['label'])}</div>"
-                        f"<div class='det-sub'>{info.get('awam', d['label'])}</div></div>"
+                        f"<div class='det-row'><div><div class='det-name'>{esc(info.get('nama_klinis', d['label']))}</div>"
+                        f"<div class='det-sub'>{esc(info.get('awam', d['label']))}</div></div>"
                         f"<div style='text-align:right'><div class='meter'><span style='width:{pct:.0f}%'></span></div>"
                         f"<div class='det-sub'>{pct:.1f}%</div></div></div>",
                         unsafe_allow_html=True,
@@ -2243,17 +2256,17 @@ def page_patients(user: dict) -> None:
     for _, p in pats.iterrows():
         with st.container(border=True):
             c1, c2, c3 = st.columns([3, 1.4, 1])
-            usia = f"{datetime.now().year - int(p['birth_year'])} th" if p["birth_year"] else "usia —"
+            usia = f"{datetime.now().year - int(p['birth_year'])} th" if pd.notna(p["birth_year"]) else "usia —"
             with c1:
                 st.markdown(
-                    f"**{p['name']}** &nbsp;{pill(p['code'], 'neutral')}<br>"
-                    f"<span class='det-sub'>{usia} · {p['sex'] or '—'} · {p['contact'] or 'tanpa kontak'}</span>",
+                    f"**{esc(p['name'])}** &nbsp;{pill(p['code'], 'neutral')}<br>"
+                    f"<span class='det-sub'>{esc(usia)} · {esc(p['sex'] or '—')} · {esc(p['contact'] or 'tanpa kontak')}</span>",
                     unsafe_allow_html=True,
                 )
             with c2:
                 st.markdown(
                     f"<span class='det-sub'>{int(p['n_exams'])} pemeriksaan<br>"
-                    f"terakhir {p['last_exam'] or '—'}</span>", unsafe_allow_html=True,
+                    f"terakhir {esc(p['last_exam'] or '—')}</span>", unsafe_allow_html=True,
                 )
             with c3:
                 if st.button("Riwayat", key=f"pat_{p['id']}", width="stretch"):
@@ -2272,9 +2285,9 @@ def page_patients(user: dict) -> None:
                         h1, h2 = st.columns([4, 1])
                         with h1:
                             st.markdown(
-                                f"<div class='det-row'><div><div class='det-name'>{e['exam_date']} — "
-                                f"{e['labels'] or 'tanpa temuan'}</div>"
-                                f"<div class='det-sub'>{e['file_name'] or '—'} · nyeri {e['s_severity']}/10</div></div>"
+                                f"<div class='det-row'><div><div class='det-name'>{esc(e['exam_date'])} — "
+                                f"{esc(e['labels'] or 'tanpa temuan')}</div>"
+                                f"<div class='det-sub'>{esc(e['file_name'] or '—')} · nyeri {int(e['s_severity'] or 0)}/10</div></div>"
                                 f"{pill(e['urgency'] or 'Rendah', urgency_tone(e['urgency']))}</div>",
                                 unsafe_allow_html=True,
                             )
@@ -2353,7 +2366,10 @@ def page_records(user: dict) -> None:
 
     view = exams.copy()
     if picked:
-        view = view[view["labels"].fillna("").apply(lambda s: any(p in s for p in picked))]
+        picked_set = set(picked)
+        view = view[view["labels"].fillna("").apply(
+            lambda s: bool(picked_set & {lbl.strip() for lbl in s.split(",") if lbl.strip()})
+        )]
     if urg:
         view = view[view["urgency"].isin(urg)]
     if min_conf:
@@ -2448,11 +2464,18 @@ def render_exam_detail(user: dict, exam_id: str) -> None:
         if exam.get("is_demo"):
             st.warning("Pemeriksaan ini dibuat dalam mode demo — deteksinya simulasi.")
 
+        age_years = None
+        if pd.notna(exam.get("birth_year")):
+            try:
+                age_years = max(0, datetime.now().year - int(exam["birth_year"]))
+            except (TypeError, ValueError):
+                age_years = None
+
         has_vitals = any(exam.get(k) for k in
                          ("bp_systolic", "bp_diastolic", "pulse_rate", "resp_rate", "weight_kg", "height_cm", "bmi"))
         if has_vitals:
             st.markdown("**Tanda-tanda vital**")
-            cat, tone = bmi_category(exam.get("bmi"))
+            cat, tone = bmi_category(exam.get("bmi"), age_years)
             bmi_txt = f"{exam['bmi']:.1f}" if exam.get("bmi") else "—"
             unit = "<span style='font-size:.7rem;font-weight:500;color:var(--muted)'>{}</span>"
             st.markdown(
@@ -2492,8 +2515,8 @@ def render_exam_detail(user: dict, exam_id: str) -> None:
                     info = LESION_INFO.get(d["label"].lower(), {})
                     pct = d["confidence"] * 100
                     st.markdown(
-                        f"<div class='det-row'><div><div class='det-name'>{info.get('nama_klinis', d['label'])}</div>"
-                        f"<div class='det-sub'>{info.get('awam', '')}</div></div>"
+                        f"<div class='det-row'><div><div class='det-name'>{esc(info.get('nama_klinis', d['label']))}</div>"
+                        f"<div class='det-sub'>{esc(info.get('awam', ''))}</div></div>"
                         f"<div style='text-align:right'><div class='meter'><span style='width:{pct:.0f}%'></span></div>"
                         f"<div class='det-sub'>{pct:.1f}%</div></div></div>",
                         unsafe_allow_html=True,
@@ -2506,11 +2529,11 @@ def render_exam_detail(user: dict, exam_id: str) -> None:
                     ("Karakter", "c_character"), ("Memperberat", "a_aggravating"),
                     ("Meredakan", "r_relieving"), ("Waktu", "t_timing")]
             st.markdown(
-                "".join(f"<div class='det-row'><span class='det-sub'>{lab}</span>"
-                        f"<span class='det-name' style='font-weight:500'>{exam.get(k) or '—'}</span></div>"
+                "".join(f"<div class='det-row'><span class='det-sub'>{esc(lab)}</span>"
+                        f"<span class='det-name' style='font-weight:500'>{esc(exam.get(k) or '—')}</span></div>"
                         for lab, k in olds)
                 + f"<div class='det-row'><span class='det-sub'>Skala nyeri</span>"
-                  f"<span class='det-name'>{exam.get('s_severity', 0)}/10</span></div>",
+                  f"<span class='det-name'>{int(exam.get('s_severity', 0) or 0)}/10</span></div>",
                 unsafe_allow_html=True,
             )
 
@@ -2523,11 +2546,10 @@ def render_exam_detail(user: dict, exam_id: str) -> None:
             note = st.text_area("Catatan pemeriksa", exam.get("clinician_note") or "",
                                 placeholder="Tambahkan hasil pemeriksaan langsung, rencana perawatan, atau rujukan.")
             if st.form_submit_button("Simpan catatan", type="primary"):
-                conn = get_conn()
-                conn.execute("UPDATE exams SET clinician_note=? WHERE id=? AND user_id=?",
-                             (note.strip(), exam_id, user["id"]))
-                conn.commit()
-                conn.close()
+                with closing(get_conn()) as conn:
+                    conn.execute("UPDATE exams SET clinician_note=? WHERE id=? AND user_id=?",
+                                 (note.strip(), exam_id, user["id"]))
+                    conn.commit()
                 st.success("Catatan tersimpan.")
                 st.rerun()
 
@@ -2569,7 +2591,6 @@ def page_analytics(user: dict) -> None:
         return
 
     primary = THEMES[st.session_state.theme]["primary"]
-    accent = THEMES[st.session_state.theme]["accent"]
 
     hide_demo = st.toggle("Sembunyikan data mode demo", value=True)
     if hide_demo:
@@ -2697,7 +2718,9 @@ def page_settings(user: dict, weights: Optional[Path]) -> None:
                     st.text_input("Username", user["username"], disabled=True)
                 if st.form_submit_button("Simpan profil", type="primary"):
                     update_profile(user["id"], fn, rl, inst)
-                    st.session_state.user = dict(get_user(user["id"]))
+                    updated = get_user(user["id"])
+                    if updated:
+                        st.session_state.user = dict(updated)
                     st.success("Profil diperbarui.")
                     st.rerun()
 
@@ -2731,28 +2754,30 @@ def page_settings(user: dict, weights: Optional[Path]) -> None:
                 else:
                     st.error("✗ " + msg)
 
+            gstate = _groq_state()
+            diag = gstate["diagnostic"]
             diagnostic_rows = [
                 ("🔑 API Key", "OK — terbaca" if GROQ_API_KEY else "GAGAL — tidak ditemukan"),
                 ("📦 Groq SDK", "OK — terpasang" if Groq else "GAGAL — belum terpasang"),
                 ("🔌 Groq client", "OK — siap" if MODEL_AI else "GAGAL — belum siap"),
-                ("🌐 Koneksi API Groq", GROQ_DIAGNOSTIC.get("status", "Belum dites")),
+                ("🌐 Koneksi API Groq", diag.get("status", "Belum dites")),
                 ("🤖 Model AI", GROQ_MODEL_NAME),
             ]
             st.markdown(
                 "".join(
-                    f"<div class='det-row'><span class='det-sub'>{k}</span>"
-                    f"<span class='det-name'>{v}</span></div>"
+                    f"<div class='det-row'><span class='det-sub'>{esc(k)}</span>"
+                    f"<span class='det-name'>{esc(v)}</span></div>"
                     for k, v in diagnostic_rows
                 ),
                 unsafe_allow_html=True,
             )
 
-            if GROQ_DIAGNOSTIC.get("status") == "KONEKSI GAGAL":
+            if diag.get("status") == "KONEKSI GAGAL":
                 st.info(
                     "Artinya: API key sudah terbaca, tetapi request dari Streamlit Cloud ke Groq ditolak/gagal. "
                     "Jangan ganti model dulu. YOLO dan fallback MAMMOUTH tetap dapat digunakan."
                 )
-            elif GROQ_DIAGNOSTIC.get("status") == "API OK, MODEL TIDAK TERSEDIA":
+            elif diag.get("status") == "API OK, MODEL TIDAK TERSEDIA":
                 st.warning(
                     "Groq dapat dihubungi, tetapi model yang dipilih tidak tersedia untuk API key ini. "
                     "Ini baru kondisi yang memerlukan pemeriksaan model/permission."
@@ -2760,8 +2785,8 @@ def page_settings(user: dict, weights: Optional[Path]) -> None:
 
             if GROQ_INIT_ERROR:
                 st.caption(f"Info inisialisasi: {GROQ_INIT_ERROR}")
-            if GROQ_LAST_ERROR:
-                st.caption(f"Error Groq terakhir: {GROQ_LAST_ERROR}")
+            if gstate.get("last_error"):
+                st.caption(f"Error Groq terakhir: {gstate['last_error']}")
 
             st.markdown("### Status model lokal")
             local_rows = [
@@ -2773,8 +2798,8 @@ def page_settings(user: dict, weights: Optional[Path]) -> None:
             ]
             st.markdown(
                 "".join(
-                    f"<div class='det-row'><span class='det-sub'>{k}</span>"
-                    f"<span class='det-name'>{v}</span></div>"
+                    f"<div class='det-row'><span class='det-sub'>{esc(k)}</span>"
+                    f"<span class='det-name'>{esc(v)}</span></div>"
                     for k, v in local_rows
                 ),
                 unsafe_allow_html=True,
