@@ -395,12 +395,12 @@ DEMO_LABELS = list(LESION_INFO.keys())
 # ============================================================
 THEMES = {
     "terang": {
-        "bg": "#F6F8FA",
+        "bg": "#F4F7FA",
         "surface": "#FFFFFF",
-        "surface2": "#F0F4F8",
-        "surface3": "#E6EDF4",
-        "border": "#DCE4EE",
-        "border-strong": "#C4D1E0",
+        "surface2": "#EDF2F7",
+        "surface3": "#E2E8F0",
+        "border": "#D8E1EB",
+        "border-strong": "#B8C7D9",
         "text": "#0F172A",
         "text-sec": "#334155",
         "muted": "#64748B",
@@ -420,7 +420,7 @@ THEMES = {
         "ok": "#059669",
         "ok-soft": "#ECFDF5",
         "ok-border": "#A7F3D0",
-        "shadow": "0 1px 2px rgba(15, 23, 42, 0.04)",
+        "shadow": "0 1px 3px rgba(15, 23, 42, 0.05)",
     },
     "gelap": {
         "bg": "#0B111A",
@@ -448,7 +448,7 @@ THEMES = {
         "ok": "#34D399",
         "ok-soft": "#0F3126",
         "ok-border": "#1B5944",
-        "shadow": "0 1px 3px rgba(0, 0, 0, 0.35)",
+        "shadow": "0 1px 4px rgba(0, 0, 0, 0.4)",
     },
 }
 
@@ -460,20 +460,20 @@ html, body, [class*="css"], .stApp, input, textarea, select, button {
 }
 .stApp { background: var(--bg); color: var(--text); }
 .block-container {
-    padding-top: 1.5rem;
-    padding-bottom: 4rem;
-    max-width: 1380px;
+    padding-top: 1.25rem;
+    padding-bottom: 3.5rem;
+    max-width: 1360px;
 }
-.block-container > div[data-testid="stVerticalBlock"] { gap: 1.15rem; }
+.block-container > div[data-testid="stVerticalBlock"] { gap: 1.05rem; }
 
 h1, h2, h3, h4, h5 {
     font-family: 'Plus Jakarta Sans', 'Inter', sans-serif !important;
     color: var(--text) !important;
     letter-spacing: -0.02em;
 }
-h1 { font-size: 1.75rem !important; font-weight: 700 !important; }
-h2 { font-size: 1.25rem !important; font-weight: 700 !important; margin: 1.4rem 0 .7rem 0 !important; }
-h3 { font-size: 1.02rem !important; font-weight: 600 !important; margin: 1.1rem 0 .55rem 0 !important; }
+h1 { font-size: 1.68rem !important; font-weight: 700 !important; }
+h2 { font-size: 1.2rem !important; font-weight: 700 !important; margin: 1.2rem 0 .6rem 0 !important; }
+h3 { font-size: 1rem !important; font-weight: 600 !important; margin: .9rem 0 .5rem 0 !important; }
 p, li, label, span, div { color: var(--text); }
 a { color: var(--primary); }
 
@@ -493,30 +493,46 @@ a { color: var(--primary); }
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 10px 18px;
-    margin-bottom: 1.1rem;
+    margin-bottom: .75rem;
     box-shadow: var(--shadow);
 }
-.ws-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.ws-crumb {
+.ws-left { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.ws-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
     font-family: 'Plus Jakarta Sans', sans-serif;
-    font-size: .78rem;
+    font-size: .8rem;
     font-weight: 700;
-    letter-spacing: .04em;
-    text-transform: uppercase;
+    letter-spacing: .03em;
     color: var(--primary);
 }
+.ws-cross {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    background: var(--primary);
+    color: var(--on-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: .78rem;
+    line-height: 1;
+}
 .ws-sep { color: var(--border-strong); font-size: .85rem; }
-.ws-facility { font-size: .82rem; font-weight: 500; color: var(--text-sec); }
+.ws-module { font-size: .82rem; font-weight: 600; color: var(--text); }
+.ws-facility { font-size: .8rem; color: var(--muted); }
 .ws-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .status-chip {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 3px 10px;
+    padding: 3px 9px;
     border-radius: 6px;
     font-family: 'JetBrains Mono', monospace;
-    font-size: .71rem;
+    font-size: .7rem;
     font-weight: 500;
     background: var(--surface2);
     border: 1px solid var(--border);
@@ -539,12 +555,12 @@ a { color: var(--primary); }
     align-items: flex-end;
     flex-wrap: wrap;
     gap: 12px;
-    padding-bottom: 14px;
-    margin-bottom: .6rem;
+    padding-bottom: 12px;
+    margin-bottom: .4rem;
     border-bottom: 1px solid var(--border);
 }
 .page-head h1 { margin: 0 0 3px 0; line-height: 1.2; }
-.page-head p { color: var(--muted); margin: 0; font-size: .88rem; max-width: 72ch; line-height: 1.5; }
+.page-head p { color: var(--muted); margin: 0; font-size: .87rem; max-width: 74ch; line-height: 1.5; }
 
 /* Card Containers */
 [data-testid="stVerticalBlockBorderWrapper"] {
@@ -552,12 +568,12 @@ a { color: var(--primary); }
     border-radius: 10px;
     box-shadow: var(--shadow);
 }
-[data-testid="stVerticalBlockBorderWrapper"] > div > [data-testid="stVerticalBlock"] { gap: .95rem; }
+[data-testid="stVerticalBlockBorderWrapper"] > div > [data-testid="stVerticalBlock"] { gap: .9rem; }
 div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"]) {
     border-color: var(--border) !important;
 }
 
-[data-testid="stHorizontalBlock"] { gap: 1.2rem; align-items: flex-start; }
+[data-testid="stHorizontalBlock"] { gap: 1.15rem; align-items: flex-start; }
 
 /* Hospital KPI Metric Cards */
 .kpi {
@@ -565,7 +581,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     border: 1px solid var(--border);
     border-top: 3px solid var(--primary);
     border-radius: 10px;
-    padding: 16px 18px;
+    padding: 15px 18px;
     height: 100%;
     box-shadow: var(--shadow);
 }
@@ -574,7 +590,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 .kpi.kpi-neutral { border-top-color: var(--border-strong); }
 .kpi .label {
     color: var(--muted);
-    font-size: .72rem;
+    font-size: .71rem;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: .05em;
@@ -582,20 +598,20 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 }
 .kpi .value {
     font-family: 'Plus Jakarta Sans', sans-serif;
-    font-size: 1.85rem;
+    font-size: 1.8rem;
     font-weight: 700;
     line-height: 1.15;
-    margin: 8px 0 0 0;
+    margin: 7px 0 0 0;
     font-variant-numeric: tabular-nums;
 }
-.kpi .sub { color: var(--muted); font-size: .76rem; margin: 6px 0 0 0; }
+.kpi .sub { color: var(--muted); font-size: .75rem; margin: 5px 0 0 0; }
 
 /* Clinical Encounter Stepper */
 .stepper {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 8px;
-    margin: 4px 0 12px 0;
+    margin: 2px 0 10px 0;
 }
 .step-item {
     background: var(--surface);
@@ -612,7 +628,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 }
 .step-num {
     font-family: 'JetBrains Mono', monospace;
-    font-size: .72rem;
+    font-size: .71rem;
     font-weight: 600;
     padding: 2px 6px;
     border-radius: 4px;
@@ -626,7 +642,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     border-color: var(--primary);
 }
 .step-title { font-size: .78rem; font-weight: 600; color: var(--text); line-height: 1.25; }
-.step-meta { font-size: .7rem; color: var(--muted); }
+.step-meta { font-size: .69rem; color: var(--muted); }
 
 /* Patient Context Strip */
 .patient-strip {
@@ -640,7 +656,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     border-left: 3px solid var(--primary);
     border-radius: 8px;
     padding: 10px 14px;
-    margin: 4px 0 10px 0;
+    margin: 4px 0 6px 0;
     font-size: .82rem;
 }
 .patient-strip strong { color: var(--text); }
@@ -652,8 +668,8 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     border-left: 4px solid var(--primary);
     border-radius: 8px;
     background: var(--surface2);
-    padding: 16px 20px;
-    margin: 12px 0 14px 0;
+    padding: 15px 18px;
+    margin: 10px 0 12px 0;
 }
 .verdict .v-head {
     display: flex;
@@ -661,17 +677,18 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     justify-content: space-between;
     margin-bottom: 8px;
     gap: 8px;
+    flex-wrap: wrap;
 }
 .verdict .title {
     font-family: 'Plus Jakarta Sans', sans-serif;
     font-weight: 700;
-    font-size: .88rem;
+    font-size: .85rem;
     text-transform: uppercase;
     letter-spacing: .04em;
     color: var(--primary);
     margin: 0;
 }
-.verdict .body { color: var(--text); font-size: .91rem; margin: 0; line-height: 1.65; }
+.verdict .body { color: var(--text); font-size: .9rem; margin: 0; line-height: 1.65; }
 .verdict.u-tinggi { border-left-color: var(--danger); }
 .verdict.u-tinggi .title { color: var(--danger); }
 .verdict.u-sedang { border-left-color: var(--warn); }
@@ -704,17 +721,17 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     align-items: center;
     justify-content: space-between;
     gap: 14px;
-    padding: 11px 2px;
+    padding: 10px 2px;
     border-bottom: 1px solid var(--border);
 }
 .det-row:last-child { border-bottom: none; }
-.det-name { font-weight: 600; font-size: .88rem; color: var(--text); }
-.det-sub { color: var(--muted); font-size: .76rem; margin-top: 2px; }
+.det-name { font-weight: 600; font-size: .87rem; color: var(--text); }
+.det-sub { color: var(--muted); font-size: .75rem; margin-top: 2px; }
 .meter {
     height: 6px;
     border-radius: 3px;
     background: var(--surface3);
-    width: 116px;
+    width: 112px;
     overflow: hidden;
 }
 .meter > span { display: block; height: 100%; background: var(--primary); border-radius: 3px; }
@@ -722,20 +739,20 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 /* Bedside Vital Signs Telemetry Strip */
 .vital-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     gap: 10px;
-    margin: 6px 0 8px 0;
+    margin: 4px 0 6px 0;
 }
 .vital-cell {
     border: 1px solid var(--border);
     border-radius: 8px;
     background: var(--surface);
-    padding: 11px 14px;
+    padding: 10px 13px;
     box-shadow: var(--shadow);
 }
 .vital-cell .vlabel {
     color: var(--muted);
-    font-size: .69rem;
+    font-size: .68rem;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: .04em;
@@ -743,34 +760,38 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 }
 .vital-cell .vvalue {
     font-family: 'JetBrains Mono', monospace;
-    font-size: 1.08rem;
+    font-size: 1.05rem;
     font-weight: 600;
-    margin: 6px 0 0 0;
+    margin: 5px 0 0 0;
     font-variant-numeric: tabular-nums;
     color: var(--text);
 }
 
-/* Sidebar Clinical Rail */
+/* Sidebar Clinical Navigation Rail */
 [data-testid="stSidebar"] {
     background: var(--surface) !important;
     border-right: 1px solid var(--border);
 }
-[data-testid="stSidebar"] .block-container { padding-top: 1.4rem; }
-[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: .65rem; }
+[data-testid="stSidebar"] .block-container { padding-top: 1.25rem; }
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: .5rem; }
 
 .brand-box {
     display: flex;
     align-items: center;
     gap: 11px;
-    padding: 4px 2px 12px 2px;
+    padding: 2px 2px 12px 2px;
     border-bottom: 1px solid var(--border);
     margin-bottom: 4px;
 }
-.brand-mark-svg {
+.brand-mark-box {
     width: 34px;
     height: 34px;
     border-radius: 8px;
     background: var(--primary);
+    color: var(--on-primary);
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-weight: 700;
+    font-size: 1.25rem;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -779,7 +800,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 .brand-title {
     font-family: 'Plus Jakarta Sans', sans-serif;
     font-weight: 700;
-    font-size: 1.08rem;
+    font-size: 1.05rem;
     letter-spacing: .02em;
     color: var(--text);
     line-height: 1.1;
@@ -787,16 +808,16 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 }
 .brand-sub {
     color: var(--muted);
-    font-size: .7rem;
+    font-size: .69rem;
     margin: 2px 0 0 0;
 }
 .nav-section {
-    font-size: .66rem;
+    font-size: .65rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: .07em;
     color: var(--muted);
-    margin: 8px 0 2px 4px;
+    margin: 10px 0 2px 4px;
 }
 
 .who-card {
@@ -807,7 +828,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     border-radius: 8px;
     padding: 10px 12px;
     background: var(--surface2);
-    margin-top: 6px;
+    margin-top: 4px;
 }
 .avatar-badge {
     width: 34px;
@@ -818,21 +839,21 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     color: var(--primary);
     font-family: 'Plus Jakarta Sans', sans-serif;
     font-weight: 700;
-    font-size: .8rem;
+    font-size: .78rem;
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
 }
-.who-card .name { font-weight: 600; font-size: .84rem; margin: 0; line-height: 1.25; }
-.who-card .role { color: var(--muted); font-size: .72rem; margin: 2px 0 0 0; }
+.who-card .name { font-weight: 600; font-size: .83rem; margin: 0; line-height: 1.25; }
+.who-card .role { color: var(--muted); font-size: .71rem; margin: 2px 0 0 0; }
 
 /* Buttons */
 .stButton > button, .stDownloadButton > button, .stFormSubmitButton > button {
     border-radius: 8px !important;
     font-weight: 600 !important;
-    font-size: .84rem !important;
-    padding: .48rem 1rem !important;
+    font-size: .83rem !important;
+    padding: .46rem .95rem !important;
     border: 1px solid var(--border) !important;
     background: var(--surface) !important;
     color: var(--text-sec) !important;
@@ -858,7 +879,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 [data-testid="stSidebar"] .stButton > button {
     justify-content: flex-start !important;
     text-align: left !important;
-    padding: .45rem .85rem !important;
+    padding: .46rem .85rem !important;
 }
 
 button:focus-visible, a:focus-visible, input:focus-visible {
@@ -872,15 +893,15 @@ input, textarea, [data-baseweb="select"] > div {
     background: var(--surface) !important;
     color: var(--text) !important;
     border-color: var(--border) !important;
-    font-size: .88rem !important;
+    font-size: .87rem !important;
 }
 [data-testid="stWidgetLabel"] p {
-    font-size: .8rem;
+    font-size: .79rem;
     font-weight: 600;
     color: var(--text-sec);
-    margin-bottom: .18rem;
+    margin-bottom: .16rem;
 }
-[data-testid="stForm"] [data-testid="stVerticalBlock"] { gap: .85rem; }
+[data-testid="stForm"] [data-testid="stVerticalBlock"] { gap: .8rem; }
 
 /* Tabs */
 .stTabs [data-baseweb="tab-list"] {
@@ -892,7 +913,7 @@ input, textarea, [data-baseweb="select"] > div {
     border-radius: 6px 6px 0 0;
     padding: 8px 16px;
     font-weight: 600;
-    font-size: .84rem;
+    font-size: .83rem;
     color: var(--muted);
 }
 .stTabs [aria-selected="true"] {
@@ -900,25 +921,38 @@ input, textarea, [data-baseweb="select"] > div {
     background: var(--primary-soft) !important;
     border-bottom: 2px solid var(--primary) !important;
 }
-.stTabs [data-baseweb="tab-panel"] { padding-top: 1rem; }
+.stTabs [data-baseweb="tab-panel"] { padding-top: .95rem; }
 
 /* Expanders & Tables */
 [data-testid="stExpander"] {
     border: 1px solid var(--border) !important;
     border-radius: 8px !important;
     background: var(--surface);
-    margin-bottom: .2rem;
+    margin-bottom: .15rem;
 }
-[data-testid="stExpander"] summary { padding: .55rem .85rem !important; }
+[data-testid="stExpander"] summary { padding: .52rem .85rem !important; }
 [data-testid="stDataFrame"] {
     border: 1px solid var(--border);
     border-radius: 8px;
     overflow: hidden;
 }
-hr { border-color: var(--border); margin: 1.3rem 0; }
+hr { border-color: var(--border); margin: 1.2rem 0; }
 [data-testid="stCameraInput"] button { border-radius: 8px !important; }
 
-/* Hospital Login Split-Screen */
+/* Hospital Login Portal */
+.login-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 20px;
+    margin-bottom: 1.4rem;
+    box-shadow: var(--shadow);
+}
 .login-eyebrow {
     display: inline-flex;
     align-items: center;
@@ -929,72 +963,139 @@ hr { border-color: var(--border); margin: 1.3rem 0; }
     border: 1px solid var(--primary-border);
     color: var(--primary);
     font-family: 'JetBrains Mono', monospace;
-    font-size: .72rem;
+    font-size: .71rem;
     font-weight: 600;
     letter-spacing: .04em;
     text-transform: uppercase;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
 }
-.auth-hero .mark {
+.auth-title {
     font-family: 'Plus Jakarta Sans', sans-serif;
-    font-size: 2.75rem;
+    font-size: 2.55rem;
     font-weight: 700;
     color: var(--text);
     letter-spacing: -.035em;
-    line-height: 1.05;
+    line-height: 1.06;
     margin: 0;
 }
-.auth-hero .mark span { color: var(--primary); }
-.auth-hero .tag {
-    font-size: 1rem;
+.auth-title span { color: var(--primary); }
+.auth-sub {
+    font-size: 1.02rem;
     color: var(--text-sec);
-    margin: 10px 0 0 0;
+    margin: 8px 0 0 0;
     font-weight: 600;
 }
-.auth-hero .lede {
+.auth-lede {
     color: var(--muted);
-    font-size: .9rem;
-    margin: 12px 0 0 0;
-    max-width: 52ch;
-    line-height: 1.65;
+    font-size: .89rem;
+    margin: 10px 0 0 0;
+    max-width: 56ch;
+    line-height: 1.62;
 }
 .spec-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    margin: 22px 0 0 0;
+    gap: 11px;
+    margin: 20px 0 0 0;
 }
 .spec-card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 12px 14px;
+    border-radius: 9px;
+    padding: 13px 15px;
     box-shadow: var(--shadow);
 }
-.spec-card .spec-code {
+.spec-code {
     font-family: 'JetBrains Mono', monospace;
     font-size: .68rem;
     font-weight: 600;
     color: var(--primary);
     text-transform: uppercase;
+    letter-spacing: .03em;
 }
-.spec-card .spec-title {
-    font-size: .83rem;
+.spec-title {
+    font-size: .85rem;
     font-weight: 600;
     color: var(--text);
-    margin-top: 3px;
+    margin-top: 4px;
 }
-.spec-card .spec-desc {
-    font-size: .75rem;
+.spec-desc {
+    font-size: .76rem;
     color: var(--muted);
-    margin-top: 2px;
+    margin-top: 3px;
     line-height: 1.45;
 }
-.diag-schematic { margin-top: 20px; }
+.pipeline-box {
+    margin-top: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 14px 16px;
+    box-shadow: var(--shadow);
+}
+.pipeline-head {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: .68rem;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    margin-bottom: 10px;
+}
+.pipeline-steps {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr auto 1fr;
+    align-items: center;
+    gap: 8px;
+}
+.pipe-node {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 9px 11px;
+}
+.pipe-node.primary {
+    background: var(--primary-soft);
+    border-color: var(--primary-border);
+}
+.pipe-node.accent {
+    background: var(--accent-soft);
+    border-color: var(--ok-border);
+}
+.pipe-tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: .7rem;
+    font-weight: 600;
+    color: var(--primary);
+}
+.pipe-node.accent .pipe-tag { color: var(--accent); }
+.pipe-lbl {
+    font-size: .75rem;
+    color: var(--text-sec);
+    margin-top: 2px;
+}
+.pipe-arrow {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--muted);
+    font-weight: 600;
+    font-size: .85rem;
+}
+.login-security-note {
+    margin-top: 12px;
+    padding: 10px 13px;
+    border-radius: 8px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    font-size: .76rem;
+    color: var(--muted);
+    line-height: 1.48;
+}
 
 @media (max-width: 900px) {
     .stepper { grid-template-columns: 1fr 1fr; }
     .spec-grid { grid-template-columns: 1fr; }
+    .pipeline-steps { grid-template-columns: 1fr; }
+    .pipe-arrow { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 footer, #MainMenu { visibility: hidden; }
@@ -1817,8 +1918,20 @@ def bmi_category(bmi: Optional[float], age_years: Optional[int] = None) -> tuple
     return "Obesitas II", "high"
 
 
+PAGE_LABELS = {
+    "Ringkasan": "Ringkasan Klinis",
+    "Skrining": "Sesi Skrining Baru",
+    "Pasien": "Direktori Pasien",
+    "Rekam medis": "Arsip Rekam Medis",
+    "Analitik": "Analitik Epidemiologi",
+    "Ensiklopedia": "Formularium Lesi",
+    "Pengaturan": "Pengaturan Workstation",
+}
+
+
 def render_workstation_bar(user: dict, weights: Optional[Path]) -> None:
     facility = user.get("institution") or "Unit Skrining Gigi & Mulut"
+    active_lbl = PAGE_LABELS.get(st.session_state.page, st.session_state.page)
     today_str = datetime.now().strftime("%d %b %Y")
     ai_ok = MODEL_AI is not None
     ai_chip = (
@@ -1834,20 +1947,16 @@ def render_workstation_bar(user: dict, weights: Optional[Path]) -> None:
         cv_chip = f"<span class='status-chip'><span class='status-dot warn'></span>{esc(st.session_state.model_version)} NO WEIGHTS</span>"
 
     st.markdown(
-        f"""
-        <div class="workstation-bar">
-          <div class="ws-left">
-            <span class="ws-crumb">MAMMOUTH EHR</span>
-            <span class="ws-sep">/</span>
-            <span class="ws-facility">{esc(facility)}</span>
-          </div>
-          <div class="ws-right">
-            {cv_chip}
-            {ai_chip}
-            <span class="status-chip">{esc(today_str)}</span>
-          </div>
-        </div>
-        """,
+        f"<div class='workstation-bar'>"
+        f"<div class='ws-left'>"
+        f"<span class='ws-brand'><span class='ws-cross'>+</span>MAMMOUTH EHR</span>"
+        f"<span class='ws-sep'>/</span>"
+        f"<span class='ws-module'>{esc(active_lbl)}</span>"
+        f"<span class='ws-sep'>·</span>"
+        f"<span class='ws-facility'>{esc(facility)}</span>"
+        f"</div>"
+        f"<div class='ws-right'>{cv_chip}{ai_chip}<span class='status-chip'>{esc(today_str)}</span></div>"
+        f"</div>",
         unsafe_allow_html=True,
     )
 
@@ -2029,99 +2138,62 @@ if st.session_state.migration_note is None:
 st.markdown(theme_css(st.session_state.theme), unsafe_allow_html=True)
 
 
-def clinical_schematic_svg() -> str:
-    return """
-<svg viewBox="0 0 460 155" width="100%" height="150" role="img" aria-label="Diagram telemetri skrining intraoral" class="diag-schematic">
-  <rect x="1" y="1" width="458" height="153" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1"/>
-  <g stroke="var(--border)" stroke-width="1" opacity="0.65">
-    <line x1="20" y1="38" x2="440" y2="38"/>
-    <line x1="20" y1="78" x2="440" y2="78"/>
-    <line x1="20" y1="118" x2="440" y2="118"/>
-    <line x1="150" y1="16" x2="150" y2="140"/>
-    <line x1="305" y1="16" x2="305" y2="140"/>
-  </g>
-  <!-- Step 1: Intraoral Vision -->
-  <rect x="24" y="48" width="104" height="58" rx="6" fill="var(--primary-soft)" stroke="var(--primary)" stroke-width="1.5"/>
-  <rect x="42" y="61" width="28" height="22" rx="3" fill="none" stroke="var(--primary)" stroke-width="1.5" stroke-dasharray="3 2"/>
-  <circle cx="56" cy="72" r="2.5" fill="var(--primary)"/>
-  <text x="78" y="71" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="var(--primary)">YOLO CV</text>
-  <text x="78" y="84" font-family="Inter, sans-serif" font-size="8.5" fill="var(--text-sec)">8 Kelas Lesi</text>
-
-  <!-- Connector 1 -->
-  <line x1="128" y1="77" x2="176" y2="77" stroke="var(--primary)" stroke-width="1.5"/>
-  <polygon points="176,74 182,77 176,80" fill="var(--primary)"/>
-
-  <!-- Step 2: OLD CARTS + Vitals -->
-  <rect x="182" y="48" width="104" height="58" rx="6" fill="var(--surface2)" stroke="var(--border-strong)" stroke-width="1.5"/>
-  <text x="194" y="70" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="var(--text)">OLD CARTS</text>
-  <text x="194" y="84" font-family="Inter, sans-serif" font-size="8.5" fill="var(--muted)">Anamnesis & Vital</text>
-
-  <!-- Connector 2 -->
-  <line x1="286" y1="77" x2="332" y2="77" stroke="var(--accent)" stroke-width="1.5"/>
-  <polygon points="332,74 338,77 332,80" fill="var(--accent)"/>
-
-  <!-- Step 3: Dual-Agent Clinical Synthesis -->
-  <rect x="338" y="48" width="102" height="58" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
-  <text x="350" y="70" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="var(--accent)">GROQ CDSS</text>
-  <text x="350" y="84" font-family="Inter, sans-serif" font-size="8.5" fill="var(--text-sec)">Sintesis Klinis</text>
-
-  <text x="24" y="27" font-family="JetBrains Mono, monospace" font-size="9" font-weight="600" fill="var(--muted)">PIPELINE SKRINING TERINTEGRASI · MAMMOUTH v6.2</text>
-  <text x="24" y="135" font-family="Inter, sans-serif" font-size="8.5" fill="var(--muted)">Isolasi data per klinisi · Penyimpanan rekam medis terenkripsi lokal</text>
-</svg>"""
-
-
 def render_login() -> None:
     st.markdown("<style>[data-testid='stSidebar']{display:none}</style>", unsafe_allow_html=True)
-    left, gap, right = st.columns([1.15, 0.08, 0.95], gap="large")
+
+    # Top Institutional Header Bar (Zero-indent HTML)
+    st.markdown(
+        f"<div class='login-topbar'>"
+        f"<div class='ws-left'>"
+        f"<span class='ws-brand'><span class='ws-cross'>+</span>{APP_NAME} CLINICAL WORKSTATION</span>"
+        f"<span class='ws-sep'>·</span>"
+        f"<span class='ws-facility'>Oral Pathology & Decision Support System</span>"
+        f"</div>"
+        f"<div class='ws-right'>"
+        f"<span class='status-chip'><span class='status-dot'></span>SYSTEM ONLINE · v{APP_VERSION}</span>"
+        f"</div>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+    left, gap, right = st.columns([1.22, 0.06, 0.92], gap="large")
 
     with left:
+        # Flush-left single-line HTML so CommonMark NEVER interprets 4-space indentation as <pre><code>
         st.markdown(
-            f"""
-            <div class="auth-hero">
-              <div class="login-eyebrow">CLINICAL WORKSTATION · V{APP_VERSION}</div>
-              <p class="mark">{APP_NAME} <span>HEALTH</span></p>
-              <p class="tag">{APP_TAGLINE}</p>
-              <p class="lede">Sistem pendukung keputusan klinis untuk skrining lesi rongga mulut.
-              Mengintegrasikan deteksi citra intraoral berbasis computer vision dengan anamnesis OLD CARTS
-              dan tanda-tanda vital dalam satu rekam medis pasien yang terisolasi per akun.</p>
-
-              <div class="spec-grid">
-                <div class="spec-card">
-                  <div class="spec-code">MODUL 01 · VISION</div>
-                  <div class="spec-title">Deteksi 8 Kelas Patologi</div>
-                  <div class="spec-desc">Karies, ulkus traumatikus, kalkulus, torus, hingga variasi mukosa normal.</div>
-                </div>
-                <div class="spec-card">
-                  <div class="spec-code">MODUL 02 · INTAKE</div>
-                  <div class="spec-title">OLD CARTS & Tanda Vital</div>
-                  <div class="spec-desc">Pencatatan keluhan terstruktur, tekanan darah, nadi, respirasi, dan IMT otomatis.</div>
-                </div>
-                <div class="spec-card">
-                  <div class="spec-code">MODUL 03 · CDSS</div>
-                  <div class="spec-title">Sintesis Dual-Agent AI</div>
-                  <div class="spec-desc">Korelasi objektif antara gejala anamnesis dan temuan bounding-box visual.</div>
-                </div>
-                <div class="spec-card">
-                  <div class="spec-code">MODUL 04 · EHR</div>
-                  <div class="spec-title">Rekam Medis & Laporan</div>
-                  <div class="spec-desc">Arsip pasien terisolasi per akun, ekspor CSV/XLSX/ZIP, serta laporan siap cetak.</div>
-                </div>
-              </div>
-            </div>
-            {clinical_schematic_svg()}
-            """,
+            f"<div class='login-eyebrow'>CLINICAL WORKSTATION · V{APP_VERSION}</div>"
+            f"<h1 class='auth-title'>{APP_NAME} <span>HEALTH</span></h1>"
+            f"<p class='auth-sub'>{APP_TAGLINE}</p>"
+            f"<p class='auth-lede'>Platform pendukung keputusan klinis untuk skrining lesi rongga mulut. "
+            f"Mengintegrasikan deteksi citra intraoral berbasis computer vision dengan anamnesis OLD CARTS "
+            f"dan tanda-tanda vital dalam satu rekam medis pasien yang terisolasi per akun.</p>"
+            f"<div class='spec-grid'>"
+            f"<div class='spec-card'><div class='spec-code'>MODUL 01 · VISION</div><div class='spec-title'>Deteksi 8 Kelas Patologi</div><div class='spec-desc'>Karies, ulkus traumatikus, kalkulus, torus, hingga variasi mukosa normal.</div></div>"
+            f"<div class='spec-card'><div class='spec-code'>MODUL 02 · INTAKE</div><div class='spec-title'>OLD CARTS & Tanda Vital</div><div class='spec-desc'>Pencatatan keluhan terstruktur, tekanan darah, nadi, respirasi, dan IMT otomatis.</div></div>"
+            f"<div class='spec-card'><div class='spec-code'>MODUL 03 · CDSS</div><div class='spec-title'>Sintesis Dual-Agent AI</div><div class='spec-desc'>Korelasi objektif antara gejala anamnesis dan temuan bounding-box visual.</div></div>"
+            f"<div class='spec-card'><div class='spec-code'>MODUL 04 · EHR</div><div class='spec-title'>Rekam Medis & Laporan</div><div class='spec-desc'>Arsip pasien terisolasi per akun, ekspor CSV/XLSX/ZIP, serta laporan siap cetak.</div></div>"
+            f"</div>"
+            f"<div class='pipeline-box'>"
+            f"<div class='pipeline-head'>Alur Kerja Skrining Terintegrasi</div>"
+            f"<div class='pipeline-steps'>"
+            f"<div class='pipe-node primary'><div class='pipe-tag'>01 · YOLO CV</div><div class='pipe-lbl'>Lokalisasi 8 kelas lesi intraoral</div></div>"
+            f"<div class='pipe-arrow'>&rarr;</div>"
+            f"<div class='pipe-node'><div class='pipe-tag'>02 · OLD CARTS</div><div class='pipe-lbl'>Anamnesis nyeri &amp; tanda vital</div></div>"
+            f"<div class='pipe-arrow'>&rarr;</div>"
+            f"<div class='pipe-node accent'><div class='pipe-tag'>03 · GROQ CDSS</div><div class='pipe-lbl'>Sintesis klinis &amp; prioritas triase</div></div>"
+            f"</div>"
+            f"</div>",
             unsafe_allow_html=True,
         )
 
     with right:
-        st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
         with st.container(border=True):
             tab_in, tab_new = st.tabs(["Akses Klinisi", "Registrasi Akun"])
 
             with tab_in:
                 with st.form("form_login"):
                     st.markdown("### Masuk ke Workstation")
-                    st.caption("Gunakan kredensial akun klinisi Anda untuk membuka arsip pasien.")
+                    st.caption("Masukkan kredensial klinisi Anda untuk membuka direktori pasien dan rekam medis.")
                     u = st.text_input("Username", placeholder="mis. drg.rina")
                     p = st.text_input("Kata sandi", type="password", placeholder="Masukkan kata sandi")
                     if st.form_submit_button("Masuk ke Sistem", type="primary", width="stretch"):
@@ -2167,43 +2239,43 @@ def render_login() -> None:
                             if ok:
                                 st.info("Buka tab Akses Klinisi untuk masuk.")
 
+            st.markdown(
+                "<div class='login-security-note'>"
+                "<strong>Isolasi Data Klinis:</strong> Seluruh data pasien, citra intraoral, dan log pemeriksaan "
+                "terisolasi per akun klinisi. Sistem ini merupakan alat bantu skrining dan bukan pengganti diagnosis definitif."
+                "</div>",
+                unsafe_allow_html=True,
+            )
+
 
 # ============================================================
-# 7. SIDEBAR (HOSPITAL NAVIGATION RAIL)
+# 7. SIDEBAR (DEDICATED HOSPITAL NAVIGATION RAIL)
 # ============================================================
 NAV_SECTIONS = [
-    ("Klinik", [
+    ("Pelayanan Klinis", [
         ("Ringkasan", "Ringkasan"),
         ("Skrining", "Skrining Baru"),
         ("Pasien", "Daftar Pasien"),
         ("Rekam medis", "Rekam Medis"),
     ]),
-    ("Referensi & Mutu", [
+    ("Mutu & Referensi", [
         ("Analitik", "Analitik Klinis"),
         ("Ensiklopedia", "Formularium Lesi"),
     ]),
-    ("Administrasi", [
-        ("Pengaturan", "Pengaturan Sistem"),
+    ("Sistem", [
+        ("Pengaturan", "Pengaturan"),
     ]),
 ]
 
 
-def render_sidebar(user: dict, weights: Optional[Path]) -> None:
+def render_sidebar(user: dict) -> None:
     with st.sidebar:
         st.markdown(
-            f"""
-            <div class="brand-box">
-              <div class="brand-mark-svg">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                  <path d="M10 3H14V10H21V14H14V21H10V14H3V10H10V3Z" fill="var(--on-primary)"/>
-                </svg>
-              </div>
-              <div>
-                <p class="brand-title">{APP_NAME} <span class="mono" style="font-size:.68rem;color:var(--muted)">v{APP_VERSION}</span></p>
-                <p class="brand-sub">Clinical Decision Support</p>
-              </div>
-            </div>
-            """,
+            f"<div class='brand-box'>"
+            f"<div class='brand-mark-box'>+</div>"
+            f"<div><p class='brand-title'>{APP_NAME} <span class='mono' style='font-size:.68rem;color:var(--muted)'>v{APP_VERSION}</span></p>"
+            f"<p class='brand-sub'>Clinical Decision Support</p></div>"
+            f"</div>",
             unsafe_allow_html=True,
         )
 
@@ -2217,35 +2289,13 @@ def render_sidebar(user: dict, weights: Optional[Path]) -> None:
                     st.rerun()
 
         st.markdown("---")
-        st.markdown("<div class='nav-section'>Parameter Deteksi</div>", unsafe_allow_html=True)
-        versions = list(MODEL_FILES.keys())
-        cur_mv = st.session_state.model_version if st.session_state.model_version in versions else versions[0]
-        st.session_state.model_version = st.selectbox(
-            "Arsitektur", versions, index=versions.index(cur_mv),
-            label_visibility="collapsed",
-        )
-        if weights:
-            st.caption(f"Bobot aktif: `{weights.name}`")
-        elif st.session_state.demo_mode:
-            st.caption("Mode simulasi aktif.")
-        else:
-            st.caption("Berkas bobot belum terpasang.")
-
-        st.session_state.conf_thr = st.slider("Ambang keyakinan", 0.05, 0.95, float(st.session_state.conf_thr), 0.05)
-        st.session_state.iou_thr = st.slider("Ambang IoU (NMS)", 0.05, 0.95, float(st.session_state.iou_thr), 0.05)
-
-        st.markdown("---")
         ini = initials_of(user["full_name"])
         st.markdown(
-            f"""
-            <div class="who-card">
-              <div class="avatar-badge">{esc(ini)}</div>
-              <div>
-                <p class="name">{esc(user['full_name'])}</p>
-                <p class="role">{esc(user.get('role') or 'Klinisi')}{' · Admin' if user.get('is_admin') else ''}</p>
-              </div>
-            </div>
-            """,
+            f"<div class='who-card'>"
+            f"<div class='avatar-badge'>{esc(ini)}</div>"
+            f"<div><p class='name'>{esc(user['full_name'])}</p>"
+            f"<p class='role'>{esc(user.get('role') or 'Klinisi')}{' · Admin' if user.get('is_admin') else ''}</p></div>"
+            f"</div>",
             unsafe_allow_html=True,
         )
         c1, c2 = st.columns(2)
@@ -2272,6 +2322,21 @@ def page_overview(user: dict) -> None:
     page_head("Ringkasan Klinis",
               "Ikhtisar beban pemeriksaan, antrean tindak lanjut, dan distribusi temuan patologi.")
 
+    # Quick Clinical Action Toolbar
+    qa1, qa2, qa3, _ = st.columns([1.15, 1.15, 1.15, 1.5])
+    with qa1:
+        if st.button("+ Sesi Skrining Baru", type="primary", width="stretch"):
+            st.session_state.page = "Skrining"
+            st.rerun()
+    with qa2:
+        if st.button("+ Registrasi Pasien", width="stretch"):
+            st.session_state.page = "Pasien"
+            st.rerun()
+    with qa3:
+        if st.button("Buka Arsip Rekam Medis", width="stretch"):
+            st.session_state.page = "Rekam medis"
+            st.rerun()
+
     exams = load_exams(user["id"])
     dets = load_detections(user["id"])
     pats = list_patients(user["id"])
@@ -2279,16 +2344,7 @@ def page_overview(user: dict) -> None:
     if exams.empty:
         with st.container(border=True):
             st.markdown("### Workstation Siap Digunakan")
-            st.write("Belum ada rekaman pemeriksaan pada akun ini. Daftarkan identitas pasien atau langsung mulai sesi skrining intraoral baru.")
-            a, b, _ = st.columns([1, 1, 2])
-            with a:
-                if st.button("Mulai Skrining Baru", type="primary", width="stretch"):
-                    st.session_state.page = "Skrining"
-                    st.rerun()
-            with b:
-                if st.button("Registrasi Pasien", width="stretch"):
-                    st.session_state.page = "Pasien"
-                    st.rerun()
+            st.write("Belum ada rekaman pemeriksaan pada akun ini. Daftarkan identitas pasien atau langsung mulai sesi skrining intraoral baru menggunakan tombol di atas.")
         return
 
     week_ago = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
@@ -2308,7 +2364,6 @@ def page_overview(user: dict) -> None:
     with c4:
         kpi("Rerata Keyakinan CV", f"{avg_conf:.0f}%", f"Dominan: {top}", "accent", "accent")
 
-    st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
     left, right = st.columns([1.45, 1], gap="large")
 
     with left:
@@ -2318,7 +2373,7 @@ def page_overview(user: dict) -> None:
                 a, b = st.columns([3.2, 1])
                 with a:
                     who = esc(row["patient_name"] or "Pasien Tanpa Identitas")
-                    rm = f"<span class='mono' style='font-size:.75rem;color:var(--muted)'>[{esc(row['patient_code'])}]</span> " if row.get("patient_code") else ""
+                    rm = f"<span class='mono' style='font-size:.75rem;color:var(--primary)'>[{esc(row['patient_code'])}]</span> " if row.get("patient_code") else ""
                     labels = esc(row["labels"] or "Tidak ada anomali terdeteksi")
                     fname = esc(row["file_name"] or "—")
                     st.markdown(
@@ -2373,6 +2428,33 @@ def page_screening(user: dict, model, weights: Optional[Path]) -> None:
     page_head("Sesi Skrining Klinis",
               "Lengkapi tanda vital, anamnesis OLD CARTS, dan citra intraoral untuk menghasilkan sintesis klinis.")
 
+    # Contextual Calibration Strip (moved out of sidebar for cleaner workspace)
+    with st.expander(
+        f"Kalibrasi Mesin Computer Vision · {st.session_state.model_version} · "
+        f"Conf {st.session_state.conf_thr:.2f} · IoU {st.session_state.iou_thr:.2f}",
+        expanded=False,
+    ):
+        k1, k2, k3 = st.columns([1.2, 1, 1])
+        versions = list(MODEL_FILES.keys())
+        cur_mv = st.session_state.model_version if st.session_state.model_version in versions else versions[0]
+        with k1:
+            new_mv = st.selectbox("Arsitektur Model Deteksi", versions, index=versions.index(cur_mv))
+            if new_mv != st.session_state.model_version:
+                st.session_state.model_version = new_mv
+                st.rerun()
+            if weights:
+                st.caption(f"Bobot terpasang: `{weights.name}`")
+            else:
+                st.caption("Berkas bobot belum ditemukan di direktori utama.")
+        with k2:
+            st.session_state.conf_thr = st.slider(
+                "Ambang Keyakinan (Confidence)", 0.05, 0.95, float(st.session_state.conf_thr), 0.05
+            )
+        with k3:
+            st.session_state.iou_thr = st.slider(
+                "Ambang IoU (Non-Max Suppression)", 0.05, 0.95, float(st.session_state.iou_thr), 0.05
+            )
+
     demo = st.session_state.demo_mode and model is None
     if model is None and not demo:
         with st.container(border=True):
@@ -2395,31 +2477,17 @@ def page_screening(user: dict, model, weights: Optional[Path]) -> None:
     if MODEL_AI is None:
         st.info("Groq API belum terhubung. Sintesis klinis otomatis menggunakan protokol berbasis aturan (fallback).")
 
-    # Encounter Stepper Progress
+    # Encounter Stepper Progress (Zero-indent HTML)
     has_vit = bool(st.session_state.vitals)
     has_ana = bool(st.session_state.anamnesis)
     has_res = bool(st.session_state.last_batch)
     st.markdown(
-        f"""
-        <div class="stepper">
-          <div class="step-item {'done' if has_vit else ''}">
-            <span class="step-num">01</span>
-            <div><div class="step-title">Identitas & Vital</div><div class="step-meta">{'Tercatat' if has_vit else 'Opsional'}</div></div>
-          </div>
-          <div class="step-item {'done' if has_ana else ''}">
-            <span class="step-num">02</span>
-            <div><div class="step-title">OLD CARTS</div><div class="step-meta">{'Tercatat' if has_ana else 'Keluhan pasien'}</div></div>
-          </div>
-          <div class="step-item">
-            <span class="step-num">03</span>
-            <div><div class="step-title">Citra Intraoral</div><div class="step-meta">Unggah / Kamera</div></div>
-          </div>
-          <div class="step-item {'done' if has_res else ''}">
-            <span class="step-num">04</span>
-            <div><div class="step-title">Sintesis CDSS</div><div class="step-meta">{'Selesai' if has_res else 'Menunggu proses'}</div></div>
-          </div>
-        </div>
-        """,
+        f"<div class='stepper'>"
+        f"<div class='step-item {'done' if has_vit else ''}'><span class='step-num'>01</span><div><div class='step-title'>Identitas & Vital</div><div class='step-meta'>{'Tercatat' if has_vit else 'Opsional'}</div></div></div>"
+        f"<div class='step-item {'done' if has_ana else ''}'><span class='step-num'>02</span><div><div class='step-title'>OLD CARTS</div><div class='step-meta'>{'Tercatat' if has_ana else 'Keluhan pasien'}</div></div></div>"
+        f"<div class='step-item'><span class='step-num'>03</span><div><div class='step-title'>Citra Intraoral</div><div class='step-meta'>Unggah / Kamera</div></div></div>"
+        f"<div class='step-item {'done' if has_res else ''}'><span class='step-num'>04</span><div><div class='step-title'>Sintesis CDSS</div><div class='step-meta'>{'Selesai' if has_res else 'Menunggu proses'}</div></div></div>"
+        f"</div>",
         unsafe_allow_html=True,
     )
 
@@ -2446,13 +2514,11 @@ def page_screening(user: dict, model, weights: Optional[Path]) -> None:
                 age_lbl = f"{selected_age} th" if selected_age is not None else "Usia —"
                 med_note = selected_row.get("med_history") or "Tidak ada catatan riwayat sistemik/alergi."
                 st.markdown(
-                    f"""
-                    <div class="patient-strip">
-                      <div><span class="mono" style="font-weight:600;color:var(--primary)">{esc(selected_row['code'])}</span> · 
-                      <strong>{esc(selected_row['name'])}</strong> <span class="p-meta">({esc(age_lbl)} · {esc(selected_row.get('sex') or '—')})</span></div>
-                      <div class="p-meta"><strong>Riwayat Medis:</strong> {esc(med_note)}</div>
-                    </div>
-                    """,
+                    f"<div class='patient-strip'>"
+                    f"<div><span class='mono' style='font-weight:600;color:var(--primary)'>{esc(selected_row['code'])}</span> · "
+                    f"<strong>{esc(selected_row['name'])}</strong> <span class='p-meta'>({esc(age_lbl)} · {esc(selected_row.get('sex') or '—')})</span></div>"
+                    f"<div class='p-meta'><strong>Riwayat Medis:</strong> {esc(med_note)}</div>"
+                    f"</div>",
                     unsafe_allow_html=True,
                 )
             except Exception:
@@ -2770,7 +2836,7 @@ def render_result(user: dict, exam: dict, dets: list[dict], annotated: Image.Ima
 def page_patients(user: dict) -> None:
     page_head("Direktori Pasien", "Manajemen identitas pasien, riwayat sistemik, dan rekam kunjungan klinis.")
 
-    with st.expander("Registrasi Pasien Baru", expanded=False):
+    with st.expander("+ Registrasi Pasien Baru", expanded=False):
         with st.form("form_pasien", clear_on_submit=True):
             c1, c2, c3 = st.columns(3)
             with c1:
@@ -2790,10 +2856,18 @@ def page_patients(user: dict) -> None:
 
     pats = list_patients(user["id"])
     if pats.empty:
-        st.info("Direktori pasien masih kosong. Tambahkan pasien pertama untuk melacak riwayat kunjungan.")
+        st.info("Direktori pasien masih kosong. Tambahkan pasien pertama melalui panel Registrasi Pasien Baru di atas.")
         return
 
-    q = st.text_input("Cari pasien", placeholder="Ketik nama pasien atau nomor rekam medis...", label_visibility="collapsed")
+    s1, s2 = st.columns([3, 1])
+    with s1:
+        q = st.text_input("Cari pasien", placeholder="Ketik nama pasien atau nomor rekam medis...", label_visibility="collapsed")
+    with s2:
+        st.markdown(
+            f"<div style='text-align:right;padding-top:6px'><span class='status-chip'>TOTAL PASIEN: {len(pats)}</span></div>",
+            unsafe_allow_html=True,
+        )
+
     if q:
         mask = pats["name"].str.contains(q, case=False, na=False) | pats["code"].str.contains(q, case=False, na=False)
         pats = pats[mask]
@@ -2808,16 +2882,12 @@ def page_patients(user: dict) -> None:
             ini = initials_of(p["name"])
             with c1:
                 st.markdown(
-                    f"""
-                    <div style="display:flex;align-items:center;gap:12px">
-                      <div class="avatar-badge">{esc(ini)}</div>
-                      <div>
-                        <span class="mono" style="font-size:.74rem;font-weight:600;color:var(--primary)">{esc(p['code'])}</span> · 
-                        <strong>{esc(p['name'])}</strong>
-                        <div class="det-sub">{esc(usia)} · {esc(p['sex'] or '—')} · {esc(p['contact'] or 'Tanpa kontak')}</div>
-                      </div>
-                    </div>
-                    """,
+                    f"<div style='display:flex;align-items:center;gap:12px'>"
+                    f"<div class='avatar-badge'>{esc(ini)}</div>"
+                    f"<div><span class='mono' style='font-size:.74rem;font-weight:600;color:var(--primary)'>{esc(p['code'])}</span> · "
+                    f"<strong>{esc(p['name'])}</strong>"
+                    f"<div class='det-sub'>{esc(usia)} · {esc(p['sex'] or '—')} · {esc(p['contact'] or 'Tanpa kontak')}</div></div>"
+                    f"</div>",
                     unsafe_allow_html=True,
                 )
             with c2:
@@ -3189,7 +3259,6 @@ def page_analytics(user: dict) -> None:
         kpi("Rerata Skor Nyeri (VAS)", f"{pd.to_numeric(exams['s_severity'], errors='coerce').fillna(0).mean():.1f}/10",
             color="accent", border_tone="accent")
 
-    st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
     g1, g2 = st.columns(2, gap="large")
 
     with g1:
@@ -3440,7 +3509,7 @@ def main() -> None:
 
     weights = find_weights(st.session_state.model_version)
     model = load_model(st.session_state.model_version, str(weights) if weights else "")
-    render_sidebar(user, weights)
+    render_sidebar(user)
     render_workstation_bar(user, weights)
 
     page = st.session_state.page
