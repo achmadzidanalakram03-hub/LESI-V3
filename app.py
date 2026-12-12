@@ -229,11 +229,12 @@ def test_groq_connection() -> tuple[bool, str]:
 # ============================================================
 THEMES: dict[str, dict[str, str]] = {
     "terang": {
-        "bg": "#F4F7FA",
+        "bg": "#F4F6FA",
+        "sidebar-bg": "#F7F8FC",
         "surface": "#FFFFFF",
         "surface2": "#F1F5F9",
         "surface3": "#E2E8F0",
-        "border": "#DCE3EC",
+        "border": "#E2E8F0",
         "border-strong": "#CBD5E1",
         "text": "#0F172A",
         "text-sec": "#334155",
@@ -254,12 +255,14 @@ THEMES: dict[str, dict[str, str]] = {
         "danger": "#DC2626",
         "danger-soft": "#FEE2E2",
         "danger-border": "#FECACA",
-        "nav-active-bg": "#E0F2FE",
-        "nav-active-text": "#0369A1",
-        "shadow": "0 1px 2px rgba(15, 23, 42, 0.05)",
+        "nav-active-bg": "#FFFFFF",
+        "nav-active-border": "#DCE3EC",
+        "nav-active-text": "#0F172A",
+        "shadow": "0 1px 3px rgba(15, 23, 42, 0.04)",
     },
     "gelap": {
         "bg": "#080D16",
+        "sidebar-bg": "#0B111E",
         "surface": "#0E1624",
         "surface2": "#162135",
         "surface3": "#1E2D47",
@@ -284,7 +287,8 @@ THEMES: dict[str, dict[str, str]] = {
         "danger": "#F87171",
         "danger-soft": "rgba(248, 113, 113, 0.14)",
         "danger-border": "rgba(248, 113, 113, 0.32)",
-        "nav-active-bg": "rgba(56, 189, 248, 0.16)",
+        "nav-active-bg": "#162135",
+        "nav-active-border": "rgba(56, 189, 248, 0.32)",
         "nav-active-text": "#38BDF8",
         "shadow": "0 2px 6px rgba(0, 0, 0, 0.32)",
     },
@@ -309,7 +313,7 @@ h1, h2, h3, h4 {
     font-family: 'JetBrains Mono', monospace;
 }
 
-/* Fix Top Chrome & Main Container Spacing so Workstation Bar Never Clips */
+/* Top Chrome & Main Container Spacing */
 header[data-testid="stHeader"] {
     background: transparent !important;
     height: 2.5rem !important;
@@ -317,9 +321,9 @@ header[data-testid="stHeader"] {
 .stMainBlockContainer,
 [data-testid="stAppViewBlockContainer"],
 .block-container {
-    padding-top: 2.75rem !important;
+    padding-top: 2.6rem !important;
     padding-bottom: 2rem !important;
-    max-width: 1320px !important;
+    max-width: 1340px !important;
 }
 
 /* Top Clinical Workstation Bar */
@@ -331,48 +335,32 @@ header[data-testid="stHeader"] {
     gap: 12px;
     background-color: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 11px 18px;
-    margin-bottom: .75rem;
+    border-radius: 12px;
+    padding: 10px 18px;
+    margin-bottom: .85rem;
     box-shadow: var(--shadow);
 }
 .ws-left { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
 .ws-brand {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
     font-family: 'Plus Jakarta Sans', sans-serif;
     font-size: .8rem;
     font-weight: 700;
     letter-spacing: .03em;
     color: var(--primary);
 }
-.ws-cross {
-    width: 17px;
-    height: 17px;
-    border-radius: 4px;
-    background-color: var(--primary);
-    color: var(--on-primary);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 700;
-    font-size: .8rem;
-    line-height: 1;
-}
 .ws-sep { color: var(--border-strong); font-size: .85rem; }
 .ws-module { font-size: .83rem; font-weight: 600; color: var(--text); }
 .ws-facility { font-size: .79rem; color: var(--muted); }
-.ws-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ws-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
 .status-chip {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 3px 9px;
-    border-radius: 6px;
+    padding: 4px 10px;
+    border-radius: 7px;
     font-family: 'JetBrains Mono', monospace;
-    font-size: .7rem;
+    font-size: .69rem;
     font-weight: 500;
     background-color: var(--surface2);
     border: 1px solid var(--border);
@@ -388,6 +376,35 @@ header[data-testid="stHeader"] {
 .status-dot.warn { background-color: var(--warn); }
 .status-dot.info { background-color: var(--primary); }
 
+/* Top-Right Clinician Pill (Matches Reference Header) */
+.clinician-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 3px 10px 3px 5px;
+    border-radius: 999px;
+    background-color: var(--surface2);
+    border: 1px solid var(--border);
+}
+.clinician-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background-color: var(--primary-soft);
+    border: 1px solid var(--primary-border);
+    color: var(--primary);
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-weight: 700;
+    font-size: .7rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.clinician-meta { line-height: 1.15; }
+.clinician-name { font-size: .76rem; font-weight: 600; color: var(--text); }
+.clinician-role { font-size: .65rem; color: var(--muted); }
+
 /* Page Header */
 .page-head {
     display: flex;
@@ -396,16 +413,16 @@ header[data-testid="stHeader"] {
     flex-wrap: wrap;
     gap: 12px;
     padding-bottom: 12px;
-    margin-bottom: .45rem;
+    margin-bottom: .55rem;
     border-bottom: 1px solid var(--border);
 }
-.page-head h1 { margin: 0 0 3px 0; font-size: 1.75rem; line-height: 1.2; }
-.page-head p { color: var(--muted); margin: 0; font-size: .87rem; max-width: 74ch; line-height: 1.5; }
+.page-head h1 { margin: 0 0 3px 0; font-size: 1.65rem; line-height: 1.2; }
+.page-head p { color: var(--muted); margin: 0; font-size: .86rem; max-width: 74ch; line-height: 1.5; }
 
 /* Card Containers */
 [data-testid="stVerticalBlockBorderWrapper"] {
     background-color: var(--surface);
-    border-radius: 10px;
+    border-radius: 12px;
     box-shadow: var(--shadow);
 }
 [data-testid="stVerticalBlockBorderWrapper"] > div > [data-testid="stVerticalBlock"] { gap: .85rem; }
@@ -415,36 +432,87 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 
 [data-testid="stHorizontalBlock"] { gap: 1rem; align-items: stretch; }
 
-/* Hospital KPI Metric Cards */
+/* Reference-Style KPI Metric Cards */
 .kpi {
     background-color: var(--surface);
     border: 1px solid var(--border);
-    border-top: 3px solid var(--primary);
-    border-radius: 10px;
-    padding: 15px 18px;
+    border-radius: 12px;
+    padding: 16px 18px;
     height: 100%;
     box-shadow: var(--shadow);
 }
-.kpi.kpi-danger { border-top-color: var(--danger); }
-.kpi.kpi-accent { border-top-color: var(--accent); }
-.kpi.kpi-neutral { border-top-color: var(--border-strong); }
+.kpi-top {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+}
+.kpi-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.kpi-icon.blue  { background-color: var(--primary-soft); color: var(--primary); }
+.kpi-icon.teal  { background-color: var(--accent-soft);  color: var(--accent); }
+.kpi-icon.green { background-color: var(--ok-soft);      color: var(--ok); }
+.kpi-icon.amber { background-color: var(--warn-soft);    color: var(--warn); }
+.kpi-icon.red   { background-color: var(--danger-soft);  color: var(--danger); }
 .kpi .label {
-    color: var(--muted);
-    font-size: .71rem;
+    color: var(--text);
+    font-size: .8rem;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: .05em;
     margin: 0;
+    line-height: 1.25;
+}
+.kpi .period {
+    color: var(--muted);
+    font-size: .69rem;
+    margin: 2px 0 0 0;
 }
 .kpi .value {
     font-family: 'Plus Jakarta Sans', sans-serif;
-    font-size: 1.8rem;
+    font-size: 1.85rem;
     font-weight: 700;
     line-height: 1.15;
-    margin: 7px 0 0 0;
+    margin: 14px 0 0 0;
     font-variant-numeric: tabular-nums;
 }
-.kpi .sub { color: var(--muted); font-size: .75rem; margin: 5px 0 0 0; }
+.kpi .sub {
+    color: var(--muted);
+    font-size: .74rem;
+    margin: 6px 0 0 0;
+}
+
+/* Horizontal Progress Bars (Ward Occupancy / Triage Stratification Style) */
+.prog-row {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+}
+.prog-row:last-child { border-bottom: none; padding-bottom: 2px; }
+.prog-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: .8rem;
+    margin-bottom: 6px;
+}
+.prog-title { font-weight: 600; color: var(--text); }
+.prog-meta { font-family: 'JetBrains Mono', monospace; font-size: .72rem; color: var(--muted); }
+.prog-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background-color: var(--surface2);
+    overflow: hidden;
+}
+.prog-fill {
+    height: 100%;
+    border-radius: 999px;
+    background-color: var(--primary);
+}
 
 /* Clinical Encounter Stepper */
 .stepper {
@@ -456,7 +524,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 .step-item {
     background-color: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 10px;
     padding: 9px 12px;
     display: flex;
     align-items: center;
@@ -471,7 +539,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     font-size: .71rem;
     font-weight: 600;
     padding: 2px 6px;
-    border-radius: 4px;
+    border-radius: 5px;
     background-color: var(--surface2);
     color: var(--muted);
     border: 1px solid var(--border);
@@ -494,7 +562,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     background-color: var(--surface2);
     border: 1px solid var(--border);
     border-left: 3px solid var(--primary);
-    border-radius: 8px;
+    border-radius: 9px;
     padding: 10px 14px;
     margin: 4px 0 6px 0;
     font-size: .82rem;
@@ -506,7 +574,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 .verdict {
     border: 1px solid var(--border);
     border-left: 4px solid var(--primary);
-    border-radius: 8px;
+    border-radius: 10px;
     background-color: var(--surface2);
     padding: 15px 18px;
     margin: 10px 0 12px 0;
@@ -542,7 +610,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     align-items: center;
     gap: 5px;
     padding: 2px 9px;
-    border-radius: 5px;
+    border-radius: 6px;
     font-size: .71rem;
     font-weight: 600;
     letter-spacing: .01em;
@@ -585,7 +653,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 }
 .vital-cell {
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 10px;
     background-color: var(--surface);
     padding: 10px 13px;
     box-shadow: var(--shadow);
@@ -608,39 +676,51 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 }
 
 /* ============================================================
-   SIDEBAR: SLEEK HOSPITAL NAVIGATION RAIL (FIXED ALIGNMENT & CONTRAST)
+   SIDEBAR: UNIFORM PRECISION RHYTHM (MATCHES REFERENCE IMAGE)
    ============================================================ */
 section[data-testid="stSidebar"] {
-    background-color: var(--surface) !important;
+    background-color: var(--sidebar-bg) !important;
     border-right: 1px solid var(--border) !important;
-    min-width: 248px !important;
-    max-width: 268px !important;
+    min-width: 244px !important;
+    max-width: 256px !important;
 }
 section[data-testid="stSidebar"] [data-testid="stSidebarHeader"] {
-    height: 1.6rem !important;
-    padding: .25rem .75rem 0 .75rem !important;
+    height: 0.75rem !important;
+    min-height: 0.75rem !important;
+    padding: 0 !important;
 }
 section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {
-    padding: .15rem .85rem .9rem .85rem !important;
+    padding: 0.65rem 0.85rem 1rem 0.85rem !important;
 }
+/* Zero out all implicit wrapper spacing so vertical rhythm is 100% deterministic */
 section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
-    gap: .14rem !important;
+    gap: 3px !important;
+}
+section[data-testid="stSidebar"] [data-testid="stElementContainer"],
+section[data-testid="stSidebar"] .element-container,
+section[data-testid="stSidebar"] [data-testid="stMarkdown"] {
+    margin: 0 !important;
+    padding: 0 !important;
+}
+section[data-testid="stSidebar"] [data-testid="stMarkdown"] p {
+    margin: 0 !important;
 }
 
+/* Sidebar Brand Header */
 .brand-box {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 2px 10px 2px;
+    padding: 4px 6px 14px 6px;
     border-bottom: 1px solid var(--border);
     margin-bottom: 2px;
 }
 .brand-mark-box {
-    width: 30px;
-    height: 30px;
-    border-radius: 7px;
-    background-color: var(--primary);
-    color: var(--on-primary);
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, var(--primary), var(--accent));
+    color: #FFFFFF;
     font-family: 'Plus Jakarta Sans', sans-serif;
     font-weight: 700;
     font-size: 1.15rem;
@@ -648,56 +728,67 @@ section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+    box-shadow: 0 2px 6px rgba(2, 132, 199, 0.25);
 }
 .brand-title {
     font-family: 'Plus Jakarta Sans', sans-serif;
     font-weight: 700;
-    font-size: .98rem;
-    letter-spacing: .02em;
+    font-size: 1.02rem;
+    letter-spacing: -0.01em;
     color: var(--text);
-    line-height: 1.1;
-    margin: 0;
+    line-height: 1.15;
 }
 .brand-sub {
     color: var(--muted);
     font-size: .67rem;
-    margin: 2px 0 0 0;
+    margin-top: 1px;
 }
+
+/* Section Headers (MAIN / MANAGEMENT / COMPANY style) */
 .nav-section {
-    font-size: .62rem;
+    font-size: .64rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: .08em;
     color: var(--muted);
-    margin: 9px 0 2px 6px;
+    padding: 0 10px;
+    margin-top: 18px;
+    margin-bottom: 4px;
+    line-height: 1.2;
+}
+.nav-section.first {
+    margin-top: 12px;
 }
 
-/* Sidebar Navigation Links (Borderless, Left-Aligned, Subtle Active Rail) */
+/* Uniform 36px Navigation Buttons */
 section[data-testid="stSidebar"] div[data-testid="stButton"] button {
     width: 100% !important;
-    min-height: 33px !important;
-    padding: 5px 10px !important;
-    border-radius: 7px !important;
-    border: none !important;
-    border-left: 3px solid transparent !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    max-height: 36px !important;
+    padding: 0 12px !important;
+    border-radius: 8px !important;
+    border: 1px solid transparent !important;
     background-color: transparent !important;
     box-shadow: none !important;
     display: flex !important;
     align-items: center !important;
     justify-content: flex-start !important;
     text-align: left !important;
-    transition: background-color .12s ease, color .12s ease;
+    gap: 10px !important;
+    transition: background-color .12s ease, color .12s ease, border-color .12s ease;
 }
 section[data-testid="stSidebar"] div[data-testid="stButton"] button > div,
 section[data-testid="stSidebar"] div[data-testid="stButton"] button [data-testid="stMarkdownContainer"],
 section[data-testid="stSidebar"] div[data-testid="stButton"] button p {
-    width: 100% !important;
+    width: auto !important;
     text-align: left !important;
     justify-content: flex-start !important;
     font-size: .82rem !important;
     font-weight: 500 !important;
     color: var(--text-sec) !important;
     margin: 0 !important;
+    line-height: 1.2 !important;
 }
 section[data-testid="stSidebar"] div[data-testid="stButton"] button:hover {
     background-color: var(--surface2) !important;
@@ -706,11 +797,12 @@ section[data-testid="stSidebar"] div[data-testid="stButton"] button:hover p {
     color: var(--text) !important;
 }
 
-/* Active Sidebar Menu Item */
+/* Active Sidebar Item (Crisp White Pill Card like 'Dashboard' in Reference) */
 section[data-testid="stSidebar"] div[data-testid="stButton"] button[data-testid="stBaseButton-primary"],
 section[data-testid="stSidebar"] div[data-testid="stButton"] button[kind="primary"] {
     background-color: var(--nav-active-bg) !important;
-    border-left: 3px solid var(--primary) !important;
+    border: 1px solid var(--nav-active-border) !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06) !important;
 }
 section[data-testid="stSidebar"] div[data-testid="stButton"] button[data-testid="stBaseButton-primary"] p,
 section[data-testid="stSidebar"] div[data-testid="stButton"] button[kind="primary"] p {
@@ -718,52 +810,76 @@ section[data-testid="stSidebar"] div[data-testid="stButton"] button[kind="primar
     font-weight: 600 !important;
 }
 
-/* Bottom Clinician Card & Utility Buttons inside Sidebar */
-.who-card {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 8px 10px;
-    background-color: var(--surface2);
-    margin: 6px 0 6px 0;
-}
-.avatar-badge {
-    width: 30px;
-    height: 30px;
-    border-radius: 7px;
-    background-color: var(--primary-soft);
-    border: 1px solid var(--primary-border);
-    color: var(--primary);
-    font-family: 'Plus Jakarta Sans', sans-serif;
-    font-weight: 700;
-    font-size: .74rem;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+/* Crisp Fixed-Width SVG Icons for Sidebar Menu Items */
+section[data-testid="stSidebar"] [class*="st-key-nav_"] button::before {
+    content: "";
+    width: 16px;
+    height: 16px;
     flex-shrink: 0;
+    background-color: var(--muted);
+    -webkit-mask-size: contain;
+    mask-size: contain;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+    transition: background-color .12s ease;
 }
-.who-card .name { font-weight: 600; font-size: .8rem; margin: 0; line-height: 1.2; color: var(--text); }
-.who-card .role { color: var(--muted); font-size: .68rem; margin: 2px 0 0 0; }
+section[data-testid="stSidebar"] [class*="st-key-nav_"] button:hover::before {
+    background-color: var(--text);
+}
+section[data-testid="stSidebar"] [class*="st-key-nav_"] button[data-testid="stBaseButton-primary"]::before,
+section[data-testid="stSidebar"] [class*="st-key-nav_"] button[kind="primary"]::before {
+    background-color: var(--primary);
+}
 
-section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] {
-    gap: .4rem !important;
+.st-key-nav_Ringkasan button::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='7' height='7' rx='1.5'/%3E%3Crect x='14' y='3' width='7' height='7' rx='1.5'/%3E%3Crect x='14' y='14' width='7' height='7' rx='1.5'/%3E%3Crect x='3' y='14' width='7' height='7' rx='1.5'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='7' height='7' rx='1.5'/%3E%3Crect x='14' y='3' width='7' height='7' rx='1.5'/%3E%3Crect x='14' y='14' width='7' height='7' rx='1.5'/%3E%3Crect x='3' y='14' width='7' height='7' rx='1.5'/%3E%3C/svg%3E");
 }
-section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] div[data-testid="stButton"] button,
-section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button[data-testid="stBaseButton-secondary"],
-section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button[kind="secondary"] {
+.st-key-nav_Skrining button::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12h-4l-3 9L9 3l-3 9H2'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12h-4l-3 9L9 3l-3 9H2'/%3E%3C/svg%3E");
+}
+.st-key-nav_Pasien button::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M22 21v-2a4 4 0 0 0-3-3.87'/%3E%3Cpath d='M16 3.13a4 4 0 0 1 0 7.75'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M22 21v-2a4 4 0 0 0-3-3.87'/%3E%3Cpath d='M16 3.13a4 4 0 0 1 0 7.75'/%3E%3C/svg%3E");
+}
+.st-key-nav_Rekam_medis button::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/%3E%3Cpolyline points='14 2 14 8 20 8'/%3E%3Cline x1='16' y1='13' x2='8' y2='13'/%3E%3Cline x1='16' y1='17' x2='8' y2='17'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/%3E%3Cpolyline points='14 2 14 8 20 8'/%3E%3Cline x1='16' y1='13' x2='8' y2='13'/%3E%3Cline x1='16' y1='17' x2='8' y2='17'/%3E%3C/svg%3E");
+}
+.st-key-nav_Analitik button::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='18' y1='20' x2='18' y2='10'/%3E%3Cline x1='12' y1='20' x2='12' y2='4'/%3E%3Cline x1='6' y1='20' x2='6' y2='14'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='18' y1='20' x2='18' y2='10'/%3E%3Cline x1='12' y1='20' x2='12' y2='4'/%3E%3Cline x1='6' y1='20' x2='6' y2='14'/%3E%3C/svg%3E");
+}
+.st-key-nav_Ensiklopedia button::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20'/%3E%3Cpath d='M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20'/%3E%3Cpath d='M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z'/%3E%3C/svg%3E");
+}
+.st-key-nav_Pengaturan button::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'/%3E%3C/svg%3E");
+}
+
+/* Sidebar Bottom Utility Footer */
+.sidebar-sep {
+    border-top: 1px solid var(--border);
+    margin: 18px 0 10px 0;
+}
+section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] {
+    gap: .45rem !important;
+}
+section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] div[data-testid="stButton"] button {
     justify-content: center !important;
     text-align: center !important;
     border: 1px solid var(--border-strong) !important;
-    border-left: 1px solid var(--border-strong) !important;
-    background-color: var(--surface2) !important;
+    background-color: var(--surface) !important;
     color: var(--text) !important;
-    padding: 5px 8px !important;
-    min-height: 32px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 8px !important;
 }
-section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button > div,
-section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button [data-testid="stMarkdownContainer"],
 section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button p {
     text-align: center !important;
     justify-content: center !important;
@@ -785,13 +901,14 @@ section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button:hover 
 .stApp [data-testid="stMain"] button[data-testid="stBaseButton-secondary"],
 .stApp [data-testid="stMain"] button[kind="secondary"],
 .stApp [data-testid="stMain"] .stDownloadButton > button {
-    border-radius: 8px !important;
+    border-radius: 9px !important;
     font-weight: 600 !important;
-    font-size: .83rem !important;
+    font-size: .82rem !important;
     padding: .46rem .95rem !important;
     border: 1px solid var(--border-strong) !important;
-    background-color: var(--surface2) !important;
+    background-color: var(--surface) !important;
     color: var(--text) !important;
+    box-shadow: var(--shadow);
     transition: all .14s ease;
 }
 .stApp [data-testid="stMain"] button[data-testid="stBaseButton-secondary"] p,
@@ -813,9 +930,9 @@ section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button:hover 
 
 .stApp [data-testid="stMain"] button[data-testid="stBaseButton-primary"],
 .stApp [data-testid="stMain"] button[kind="primary"] {
-    border-radius: 8px !important;
+    border-radius: 9px !important;
     font-weight: 600 !important;
-    font-size: .83rem !important;
+    font-size: .82rem !important;
     padding: .46rem .95rem !important;
     background-color: var(--primary) !important;
     color: var(--on-primary) !important;
@@ -838,11 +955,11 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 /* Inputs */
 input, textarea, [data-baseweb="select"] > div {
-    border-radius: 8px !important;
+    border-radius: 9px !important;
     background-color: var(--surface) !important;
     color: var(--text) !important;
     border-color: var(--border) !important;
-    font-size: .87rem !important;
+    font-size: .86rem !important;
 }
 [data-testid="stWidgetLabel"] p {
     font-size: .79rem;
@@ -859,7 +976,7 @@ input, textarea, [data-baseweb="select"] > div {
     background: transparent;
 }
 .stTabs [data-baseweb="tab"] {
-    border-radius: 6px 6px 0 0;
+    border-radius: 8px 8px 0 0;
     padding: 8px 16px;
     font-weight: 600;
     font-size: .83rem;
@@ -875,14 +992,14 @@ input, textarea, [data-baseweb="select"] > div {
 /* Expanders & Tables */
 [data-testid="stExpander"] {
     border: 1px solid var(--border) !important;
-    border-radius: 8px !important;
+    border-radius: 10px !important;
     background-color: var(--surface);
     margin-bottom: .15rem;
 }
 [data-testid="stExpander"] summary { padding: .52rem .85rem !important; }
 [data-testid="stDataFrame"] {
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 10px;
     overflow: hidden;
 }
 hr { border-color: var(--border); margin: .85rem 0; }
@@ -897,7 +1014,7 @@ hr { border-color: var(--border); margin: .85rem 0; }
     gap: 10px;
     background-color: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 11px 20px;
     margin-bottom: 1.3rem;
     box-shadow: var(--shadow);
@@ -950,7 +1067,7 @@ hr { border-color: var(--border); margin: .85rem 0; }
 .spec-card {
     background-color: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 9px;
+    border-radius: 10px;
     padding: 13px 15px;
     box-shadow: var(--shadow);
 }
@@ -978,7 +1095,7 @@ hr { border-color: var(--border); margin: .85rem 0; }
     margin-top: 16px;
     background-color: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 9px;
+    border-radius: 10px;
     padding: 14px 16px;
     box-shadow: var(--shadow);
 }
@@ -1000,7 +1117,7 @@ hr { border-color: var(--border); margin: .85rem 0; }
 .pipe-node {
     background-color: var(--surface2);
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: 8px;
     padding: 9px 11px;
 }
 .pipe-node.primary {
@@ -1887,7 +2004,7 @@ PAGE_LABELS = {
     "Ringkasan": "Ringkasan Klinis",
     "Skrining": "Sesi Skrining Baru",
     "Pasien": "Direktori Pasien",
-    "Rekam medis": "Arsip Rekam Medis",
+    "Rekam_medis": "Arsip Rekam Medis",
     "Analitik": "Analitik Epidemiologi",
     "Ensiklopedia": "Formularium Lesi",
     "Pengaturan": "Pengaturan Workstation",
@@ -1897,30 +2014,40 @@ PAGE_LABELS = {
 def render_workstation_bar(user: dict, weights: Optional[Path]) -> None:
     facility = user.get("institution") or "Unit Skrining Gigi & Mulut"
     active_lbl = PAGE_LABELS.get(st.session_state.page, st.session_state.page)
-    today_str = datetime.now().strftime("%d %b %Y")
     ai_ok = MODEL_AI is not None
     ai_chip = (
-        f"<span class='status-chip'><span class='status-dot'></span>GROQ AI · {esc(GROQ_MODEL_NAME)}</span>"
+        f"<span class='status-chip'><span class='status-dot'></span>GROQ CDSS</span>"
         if ai_ok else
-        "<span class='status-chip'><span class='status-dot warn'></span>RULE-BASED FALLBACK</span>"
+        "<span class='status-chip'><span class='status-dot warn'></span>RULE PROTOCOL</span>"
     )
     if weights:
         cv_chip = f"<span class='status-chip'><span class='status-dot info'></span>{esc(st.session_state.model_version)} READY</span>"
     elif st.session_state.demo_mode:
-        cv_chip = "<span class='status-chip'><span class='status-dot warn'></span>SIMULATION MODE</span>"
+        cv_chip = "<span class='status-chip'><span class='status-dot warn'></span>SIMULATION</span>"
     else:
-        cv_chip = f"<span class='status-chip'><span class='status-dot warn'></span>{esc(st.session_state.model_version)} NO WEIGHTS</span>"
+        cv_chip = "<span class='status-chip'><span class='status-dot warn'></span>NO WEIGHTS</span>"
+
+    ini = initials_of(user["full_name"])
+    role_txt = user.get("role") or "Klinisi"
+    profile_chip = (
+        f"<div class='clinician-pill'>"
+        f"<span class='clinician-avatar'>{esc(ini)}</span>"
+        f"<div class='clinician-meta'>"
+        f"<div class='clinician-name'>{esc(user['full_name'])}</div>"
+        f"<div class='clinician-role'>{esc(role_txt)}</div>"
+        f"</div></div>"
+    )
 
     st.markdown(
         f"<div class='workstation-bar'>"
         f"<div class='ws-left'>"
-        f"<span class='ws-brand'><span class='ws-cross'>+</span>MAMMOUTH EHR</span>"
+        f"<span class='ws-brand'>MAMMOUTH EHR</span>"
         f"<span class='ws-sep'>/</span>"
         f"<span class='ws-module'>{esc(active_lbl)}</span>"
         f"<span class='ws-sep'>·</span>"
         f"<span class='ws-facility'>{esc(facility)}</span>"
         f"</div>"
-        f"<div class='ws-right'>{cv_chip}{ai_chip}<span class='status-chip'>{esc(today_str)}</span></div>"
+        f"<div class='ws-right'>{cv_chip}{ai_chip}{profile_chip}</div>"
         f"</div>",
         unsafe_allow_html=True,
     )
@@ -1933,12 +2060,33 @@ def page_head(title: str, subtitle: str) -> None:
     )
 
 
-def kpi(label: str, value: str, sub: str = "", color: str = "text", border_tone: str = "") -> None:
-    tone_cls = f"kpi-{border_tone}" if border_tone else ""
+KPI_ICONS = {
+    "clipboard": "<svg width='17' height='17' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'><path d='M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2'/><rect x='8' y='2' width='8' height='4' rx='1'/></svg>",
+    "users": "<svg width='17' height='17' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'><path d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/><circle cx='9' cy='7' r='4'/><path d='M22 21v-2a4 4 0 0 0-3-3.87'/><path d='M16 3.13a4 4 0 0 1 0 7.75'/></svg>",
+    "alert": "<svg width='17' height='17' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'><path d='M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z'/><line x1='12' y1='9' x2='12' y2='13'/><line x1='12' y1='17' x2='12.01' y2='17'/></svg>",
+    "activity": "<svg width='17' height='17' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'><polyline points='22 12 18 12 15 21 9 3 6 12 2 12'/></svg>",
+}
+
+
+def kpi(
+    label: str,
+    value: str,
+    sub: str = "",
+    color: str = "text",
+    icon: str = "clipboard",
+    icon_tone: str = "blue",
+    period: str = "Akumulasi unit",
+) -> None:
+    svg = KPI_ICONS.get(icon, KPI_ICONS["clipboard"])
     st.markdown(
-        f"<div class='kpi {tone_cls}'><p class='label'>{esc(label)}</p>"
+        f"<div class='kpi'>"
+        f"<div class='kpi-top'>"
+        f"<div class='kpi-icon {icon_tone}'>{svg}</div>"
+        f"<div><p class='label'>{esc(label)}</p><p class='period'>{esc(period)}</p></div>"
+        f"</div>"
         f"<p class='value' style='color:var(--{color})'>{esc(value)}</p>"
-        f"<p class='sub'>{esc(sub)}</p></div>",
+        f"<p class='sub'>{esc(sub)}</p>"
+        f"</div>",
         unsafe_allow_html=True,
     )
 
@@ -2106,6 +2254,9 @@ for _k, _v in DEFAULTS.items():
     if _k not in st.session_state:
         st.session_state[_k] = _v
 
+if st.session_state.page == "Rekam medis":
+    st.session_state.page = "Rekam_medis"
+
 if st.session_state.migration_note is None:
     st.session_state.migration_note = migrate_legacy() or ""
 
@@ -2118,7 +2269,7 @@ def render_login() -> None:
     st.markdown(
         f"<div class='login-topbar'>"
         f"<div class='ws-left'>"
-        f"<span class='ws-brand'><span class='ws-cross'>+</span>{APP_NAME} CLINICAL WORKSTATION</span>"
+        f"<span class='ws-brand'>{APP_NAME} CLINICAL WORKSTATION</span>"
         f"<span class='ws-sep'>·</span>"
         f"<span class='ws-facility'>Oral Pathology & Decision Support System</span>"
         f"</div>"
@@ -2221,21 +2372,21 @@ def render_login() -> None:
 
 
 # ============================================================
-# 7. SIDEBAR (SLEEK HOSPITAL NAVIGATION RAIL)
+# 7. SIDEBAR (CLEAN STRUCTURED NAVIGATION RAIL)
 # ============================================================
 NAV_SECTIONS = [
     ("Pelayanan Klinis", [
-        ("Ringkasan", "📊  Ringkasan"),
-        ("Skrining", "🩺  Skrining Baru"),
-        ("Pasien", "👥  Daftar Pasien"),
-        ("Rekam medis", "🗂️  Rekam Medis"),
+        ("Ringkasan", "Ringkasan"),
+        ("Skrining", "Skrining Baru"),
+        ("Pasien", "Daftar Pasien"),
+        ("Rekam_medis", "Rekam Medis"),
     ]),
     ("Mutu & Referensi", [
-        ("Analitik", "📈  Analitik Klinis"),
-        ("Ensiklopedia", "📖  Formularium Lesi"),
+        ("Analitik", "Analitik Klinis"),
+        ("Ensiklopedia", "Formularium Lesi"),
     ]),
     ("Sistem", [
-        ("Pengaturan", "⚙️  Pengaturan"),
+        ("Pengaturan", "Pengaturan"),
     ]),
 ]
 
@@ -2245,14 +2396,15 @@ def render_sidebar(user: dict) -> None:
         st.markdown(
             f"<div class='brand-box'>"
             f"<div class='brand-mark-box'>+</div>"
-            f"<div><p class='brand-title'>{APP_NAME} <span class='mono' style='font-size:.66rem;color:var(--muted)'>v{APP_VERSION}</span></p>"
-            f"<p class='brand-sub'>Clinical Decision Support</p></div>"
+            f"<div><div class='brand-title'>{APP_NAME}</div>"
+            f"<div class='brand-sub'>Clinical Workstation v{APP_VERSION}</div></div>"
             f"</div>",
             unsafe_allow_html=True,
         )
 
-        for section_title, items in NAV_SECTIONS:
-            st.markdown(f"<div class='nav-section'>{esc(section_title)}</div>", unsafe_allow_html=True)
+        for idx, (section_title, items) in enumerate(NAV_SECTIONS):
+            first_cls = " first" if idx == 0 else ""
+            st.markdown(f"<div class='nav-section{first_cls}'>{esc(section_title)}</div>", unsafe_allow_html=True)
             for key, label in items:
                 active = st.session_state.page == key
                 if st.button(
@@ -2264,18 +2416,10 @@ def render_sidebar(user: dict) -> None:
                     st.session_state.page = key
                     st.rerun()
 
-        ini = initials_of(user["full_name"])
-        st.markdown(
-            f"<div class='who-card'>"
-            f"<div class='avatar-badge'>{esc(ini)}</div>"
-            f"<div><p class='name'>{esc(user['full_name'])}</p>"
-            f"<p class='role'>{esc(user.get('role') or 'Klinisi')}{' · Admin' if user.get('is_admin') else ''}</p></div>"
-            f"</div>",
-            unsafe_allow_html=True,
-        )
+        st.markdown("<div class='sidebar-sep'></div>", unsafe_allow_html=True)
         c1, c2 = st.columns(2)
         with c1:
-            mode_label = "🌙 Gelap" if st.session_state.theme == "terang" else "☀️ Terang"
+            mode_label = "Mode Gelap" if st.session_state.theme == "terang" else "Mode Terang"
             if st.button(mode_label, key="btn_theme", width="stretch", help="Ganti tema antarmuka"):
                 st.session_state.theme = "gelap" if st.session_state.theme == "terang" else "terang"
                 set_user_pref(user["id"], theme=st.session_state.theme)
@@ -2314,7 +2458,7 @@ def page_overview(user: dict, weights: Optional[Path]) -> None:
             st.rerun()
     with qa3:
         if st.button("Buka Arsip Rekam Medis", width="stretch"):
-            st.session_state.page = "Rekam medis"
+            st.session_state.page = "Rekam_medis"
             st.rerun()
 
     exams = load_exams(user["id"])
@@ -2329,19 +2473,21 @@ def page_overview(user: dict, weights: Optional[Path]) -> None:
 
     c1, c2, c3, c4 = st.columns(4)
     with c1:
-        kpi("Total Pemeriksaan", f"{len(exams)}", f"+{len(recent)} dalam 7 hari terakhir", "primary")
+        kpi("Total Pemeriksaan", f"{len(exams)}", f"+{len(recent)} dalam 7 hari terakhir", "text", "clipboard", "blue", "Hari & minggu ini")
     with c2:
-        kpi("Pasien Terdaftar", f"{len(pats)}", "Tersimpan di direktori akun", "text", "neutral")
+        kpi("Pasien Terdaftar", f"{len(pats)}", "Tersimpan di direktori akun", "text", "users", "teal", "Direktori aktif")
     with c3:
         kpi(
             "Prioritas Tindak Lanjut",
             f"{len(urgent)}",
             "Kategori sedang–tinggi & tinggi",
             "danger" if len(urgent) else "text",
-            "danger" if len(urgent) else "neutral",
+            "alert",
+            "red" if len(urgent) else "amber",
+            "Antrean triase",
         )
     with c4:
-        kpi("Rerata Keyakinan CV", avg_conf, f"Dominan: {top}", "accent", "accent")
+        kpi("Rerata Keyakinan CV", avg_conf, f"Dominan: {top}", "text", "activity", "green", "Performa deteksi")
 
     if exams.empty:
         left, right = st.columns([1.45, 1], gap="large")
@@ -2397,7 +2543,7 @@ def page_overview(user: dict, weights: Optional[Path]) -> None:
                 with b:
                     if st.button("Buka Rekam", key=f"ov_{row['id']}", width="stretch"):
                         st.session_state.open_exam = row["id"]
-                        st.session_state.page = "Rekam medis"
+                        st.session_state.page = "Rekam_medis"
                         st.rerun()
 
     with right:
@@ -2408,7 +2554,7 @@ def page_overview(user: dict, weights: Optional[Path]) -> None:
                 vc.columns = ["label", "jumlah"]
                 chart = (
                     alt.Chart(vc)
-                    .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                    .mark_bar(cornerRadiusTopRight=5, cornerRadiusBottomRight=5)
                     .encode(
                         x=alt.X("jumlah:Q", title=None),
                         y=alt.Y("label:N", sort="-x", title=None),
@@ -2426,13 +2572,18 @@ def page_overview(user: dict, weights: Optional[Path]) -> None:
         with st.container(border=True):
             st.markdown("### Stratifikasi Triase")
             counts = exams["urgency"].fillna("Rendah").value_counts()
+            total_ex = max(len(exams), 1)
             for level in ["Tinggi", "Sedang–Tinggi", "Sedang", "Rendah"]:
-                if level in counts:
-                    st.markdown(
-                        f"<div class='det-row'><span class='det-name'>{esc(level)}</span>"
-                        f"{pill(str(counts[level]) + ' kasus', urgency_tone(level))}</div>",
-                        unsafe_allow_html=True,
-                    )
+                cnt = int(counts.get(level, 0))
+                pct = int(round(cnt / total_ex * 100))
+                st.markdown(
+                    f"<div class='prog-row'>"
+                    f"<div class='prog-head'><span class='prog-title'>{esc(level)}</span>"
+                    f"<span class='prog-meta'>{cnt} kasus ({pct}%)</span></div>"
+                    f"<div class='prog-track'><div class='prog-fill' style='width:{pct}%'></div></div>"
+                    f"</div>",
+                    unsafe_allow_html=True,
+                )
 
 
 # ============================================================
@@ -2942,7 +3093,7 @@ def page_patients(user: dict) -> None:
             with c1:
                 st.markdown(
                     f"<div style='display:flex;align-items:center;gap:12px'>"
-                    f"<div class='avatar-badge'>{esc(ini)}</div>"
+                    f"<div class='clinician-avatar' style='width:34px;height:34px;border-radius:9px;font-size:.78rem'>{esc(ini)}</div>"
                     f"<div><span class='mono' style='font-size:.74rem;font-weight:600;color:var(--primary)'>{esc(p['code'])}</span> · "
                     f"<strong>{esc(p['name'])}</strong>"
                     f"<div class='det-sub'>{esc(usia)} · {esc(p['sex'] or '—')} · {esc(p['contact'] or 'Tanpa kontak')}</div></div>"
@@ -2984,7 +3135,7 @@ def page_patients(user: dict) -> None:
                         with h2:
                             if st.button("Buka Detail", key=f"phist_{e['id']}", width="stretch"):
                                 st.session_state.open_exam = e["id"]
-                                st.session_state.page = "Rekam medis"
+                                st.session_state.page = "Rekam_medis"
                                 st.rerun()
 
                 d1, d2, _ = st.columns([1, 1, 2.2])
@@ -3350,24 +3501,29 @@ def page_analytics(user: dict) -> None:
     c1, c2, c3, c4 = st.columns(4)
     positive = exams[exams["n_detections"] > 0]
     with c1:
-        kpi("Total Citra Dianalisis", f"{len(exams)}", color="primary")
+        kpi("Total Citra Dianalisis", f"{len(exams)}", "Rekam klinis valid", "text", "clipboard", "blue", "Volume pemeriksaan")
     with c2:
         rate = len(positive) / len(exams) * 100 if len(exams) else 0
-        kpi("Prevalensi Temuan Positif", f"{rate:.0f}%", f"{len(positive)} dari {len(exams)} citra", "text", "neutral")
+        kpi("Prevalensi Temuan Positif", f"{rate:.0f}%", f"{len(positive)} dari {len(exams)} citra", "text", "activity", "teal", "Rasio deteksi")
     with c3:
         kpi(
             "Akumulasi Deteksi Lesi",
             f"{len(dets)}",
             f"{len(dets)/len(exams):.1f} lesi per citra" if len(exams) else "",
             "text",
-            "neutral",
+            "users",
+            "green",
+            "Total bounding-box",
         )
     with c4:
         kpi(
             "Rerata Skor Nyeri (VAS)",
             f"{pd.to_numeric(exams['s_severity'], errors='coerce').fillna(0).mean():.1f}/10",
-            color="accent",
-            border_tone="accent",
+            "Skala nyeri pasien",
+            "text",
+            "alert",
+            "amber",
+            "Keluhan subjektif",
         )
 
     g1, g2 = st.columns(2, gap="large")
@@ -3382,7 +3538,7 @@ def page_analytics(user: dict) -> None:
                 vc.columns = ["Kelas", "Jumlah"]
                 st.altair_chart(
                     alt.Chart(vc)
-                    .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                    .mark_bar(cornerRadiusTopRight=5, cornerRadiusBottomRight=5)
                     .encode(
                         x=alt.X("Jumlah:Q", title=None),
                         y=alt.Y("Kelas:N", sort="-x", title=None),
@@ -3597,11 +3753,11 @@ def page_settings(user: dict, weights: Optional[Path]) -> None:
 
         c1, c2, c3 = st.columns(3)
         with c1:
-            kpi("Total Pemeriksaan", f"{len(exams)}", color="primary")
+            kpi("Total Pemeriksaan", f"{len(exams)}", "Rekam tersimpan", "text", "clipboard", "blue", "Basis data")
         with c2:
-            kpi("Direktori Pasien", f"{len(pats)}", border_tone="neutral")
+            kpi("Direktori Pasien", f"{len(pats)}", "Identitas terdaftar", "text", "users", "teal", "Pasien")
         with c3:
-            kpi("Kapasitas Citra", f"{size_mb:.1f} MB", str(folder), border_tone="neutral")
+            kpi("Kapasitas Citra", f"{size_mb:.1f} MB", str(folder), "text", "activity", "green", "Penyimpanan lokal")
 
         with st.container(border=True):
             st.markdown("### Cadangan & Ekspor Penuh")
@@ -3652,7 +3808,7 @@ def main() -> None:
         page_screening(user, model, weights)
     elif page == "Pasien":
         page_patients(user)
-    elif page == "Rekam medis":
+    elif page in ("Rekam_medis", "Rekam medis"):
         page_records(user)
     elif page == "Analitik":
         page_analytics(user)
