@@ -1,106 +1,178 @@
-"""
-MAMMOUTH — My Assistant in Mouth Health
-=======================================
-Platform skrining kesehatan rongga mulut berbasis computer vision.
-
-v6.2 — Proyek independen (AI Terintegrasi · Clinical Workstation UI).
-Fitur utama:
-- Akun mandiri (registrasi terbuka) dengan isolasi data penuh per pengguna
-- Penyimpanan permanen: SQLite relasional + arsip citra per akun di disk
-- Rekam medis pasien (bukan sekadar log gambar): pasien -> pemeriksaan -> deteksi
-- Anamnesis OLD CARTS + tanda-tanda vital (TD, nadi, napas, BB/TB, IMT otomatis)
-- Sintesis Klinis Berbasis LLM (Groq AI Dual-Agent) untuk suspek diagnosis
-- Analitik, laporan cetak, ekspor penuh (ZIP), dan mode demo tanpa bobot model
-
-Jalankan:  streamlit run app.py
-"""
-from __future__ import annotations
-
 import base64
+from contextlib import closing
+from datetime import datetime, timedelta
 import hashlib
 import hmac
 import html
 import io
 import json
-import logging
 import os
+from pathlib import Path
 import random
 import secrets
 import sqlite3
+from typing import Any, Optional
 import uuid
 import zipfile
-from contextlib import closing
-from datetime import datetime, timedelta
-from pathlib import Path
-from typing import Any, Optional
 
 import pandas as pd
-import streamlit as st
 from PIL import Image, ImageEnhance, ImageOps
+import streamlit as st
 
 try:
     import altair as alt
-except Exception:  # pragma: no cover
+except ImportError:
     alt = None
 
 try:
     from ultralytics import YOLO
-except Exception:  # pragma: no cover
+except ImportError:
     YOLO = None
 
-# ============================================================
-# GROQ AI — KONFIGURASI ROBUST + DIAGNOSTIK
-# ============================================================
 try:
-    from groq import APIConnectionError, APITimeoutError, Groq
-except Exception:
+    from groq import Groq
+except ImportError:
     Groq = None
-    APIConnectionError = APITimeoutError = Exception
 
 
-def _read_secret(name: str, default: str = "") -> str:
-    """Baca Streamlit Secrets lalu fallback ke environment variable."""
-    try:
-        value = st.secrets.get(name, None)
-        if value is not None:
-            return str(value).strip()
-    except Exception:
-        pass
-    return str(os.environ.get(name, default) or "").strip()
+# ============================================================
+# 1. KONFIGURASI SISTEM & BASIS PENGETAHUAN KLINIS
+# ============================================================
+APP_NAME = "MAMMOUTH"
+APP_TAGLINE = "Clinical Decision Support System"
+APP_VERSION = "6.2"
+AI_PIPELINE_VERSION = "dual-agent-v2"
+KNOWLEDGE_VERSION = "oral-lesion-kb-v2"
 
+DATA_DIR = Path("data")
+IMG_DIR = DATA_DIR / "images"
+DB_FILE = DATA_DIR / "mammouth.db"
+LEGACY_DB = Path("mammouth_emr.db")
 
-GROQ_API_KEY = _read_secret("GROQ_API_KEY")
-GROQ_MODEL_NAME = _read_secret("GROQ_MODEL", "openai/gpt-oss-120b") or "openai/gpt-oss-120b"
-GROQ_API_URL = "https://api.groq.com/openai/v1"
+MODEL_FILES = {
+    "YOLOv8": ["best.pt", "yolov8_oral.pt"],
+    "YOLOv11": ["best_v11.pt", "yolo11.pt"],
+}
 
+DEMO_LABELS = [
+    "karies",
+    "ulkus traumatikus",
+    "stain calculus",
+    "coated tongue",
+    "cheek biting",
+    "torus palatinus",
+    "fordyce granules",
+    "linea alba",
+]
+
+URGENCY_RANK = {"Rendah": 1, "Sedang": 2, "Sedang–Tinggi": 3, "Tinggi": 4}
+RANK_URGENCY = {1: "Rendah", 2: "Sedang", 3: "Sedang–Tinggi", 4: "Tinggi"}
+
+LESION_INFO: dict[str, dict[str, str]] = {
+    "karies": {
+        "nama_klinis": "Karies Dentis (Dental Caries)",
+        "awam": "Gigi berlubang / demineralisasi jaringan keras gigi",
+        "urgensi": "Sedang",
+        "deskripsi": "Kerusakan progresif pada email dan dentin akibat aktivitas asam biofilm bakteri kariogenik.",
+        "etiologi": "Fermentasi karbohidrat oleh Streptococcus mutans dan Lactobacillus pada plak gigi.",
+        "tatalaksana": "Evaluasi kedalaman kavitas dan vitalitas pulpa; lakukan restorasi konservatif atau perawatan saluran akar bila melibatkan pulpa.",
+        "banding": "Erosi servikal, abrasi, hipoplasia email, diskolorasi ekstrinsik.",
+        "red_flag": "Nyeri spontan berdenyut malam hari, pembengkakan bukal/submandibula, atau demam.",
+    },
+    "ulkus traumatikus": {
+        "nama_klinis": "Ulkus Traumatikus (Traumatic Ulcer)",
+        "awam": "Sariawan akibat gesekan / tergigit / iritasi mekanis",
+        "urgensi": "Sedang–Tinggi",
+        "deskripsi": "Lesi ulseratif soliter berbatas jelas dengan dasar kekuningan (pseudomembran fibrin) dan tepi eritematosa.",
+        "etiologi": "Trauma mekanis akut atau kronis (gigi tajam, cengkeram protesa, tergigit, sikat gigi terlalu keras).",
+        "tatalaksana": "Hilangkan sumber trauma mekanis, berikan terapi simptomatik topikal, dan evaluasi ulang dalam 14 hari.",
+        "banding": "Stomatitis aftosa rekuren (SAR), karsinoma sel skuamosa oral (OSCC), ulkus tuberkulosis.",
+        "red_flag": "Ulkus menetap lebih dari 2 minggu setelah faktor trauma dihilangkan, indurasi tepi, atau perdarahan spontan.",
+    },
+    "stain calculus": {
+        "nama_klinis": "Kalkulus & Stain Ekstrinsik",
+        "awam": "Karang gigi dan noda permukaan gigi",
+        "urgensi": "Rendah",
+        "deskripsi": "Deposit plak terklasifikasi supragingiva/subgingiva disertai pigmentasi ekstrinsik pada mahkota gigi.",
+        "etiologi": "Mineralisasi plak bakteri oleh ion kalsium dan fosfat saliva serta paparan kromogen (teh, kopi, rokok).",
+        "tatalaksana": "Scaling supragingiva dan subgingiva, root planing bila ada poket periodontal, serta edukasi kontrol plak.",
+        "banding": "Karies servikal terhenti (arrested caries), fluorosis, diskolorasi tetrasiklin.",
+        "red_flag": "Kegoyangan gigi derajat 2–3, abses periodontal, atau resorpsi tulang alveolar lanjut.",
+    },
+    "coated tongue": {
+        "nama_klinis": "Coated Tongue (Lidah Berselaput)",
+        "awam": "Lapisan putih/kekuningan pada punggung lidah",
+        "urgensi": "Rendah",
+        "deskripsi": "Akumulasi debris keratin, sisa makanan, dan mikroorganisme di antara papila filiformis dorsum lidah.",
+        "etiologi": "Higiene lidah kurang optimal, diet lunak, xerostomia, dehidrasi, atau bernapas melalui mulut.",
+        "tatalaksana": "Pembersihan dorsum lidah secara rutin dengan tongue scraper, hidrasi cukup, dan evaluasi aliran saliva.",
+        "banding": "Kandidiasis pseudomembranosa akut, oral hairy leukoplakia, leukoplakia homogen.",
+        "red_flag": "Plak putih yang tidak dapat dikerok atau meninggalkan dasar eritematosa berdarah.",
+    },
+    "cheek biting": {
+        "nama_klinis": "Morsicatio Buccarum (Cheek Biting)",
+        "awam": "Lesi putih kasar akibat kebiasaan menggigit pipi bagian dalam",
+        "urgensi": "Rendah",
+        "deskripsi": "Hiperkeratosis friksional berbatas difus dengan permukaan terkelupas (shredded) pada mukosa bukal.",
+        "etiologi": "Kebiasaan parafungsi menggigit atau mengisap mukosa bukal berulang, sering terkait stres.",
+        "tatalaksana": "Edukasi penghentian kebiasaan (habit breaking), penghalusan cusp gigi tajam, atau occlusal guard bila perlu.",
+        "banding": "Lichen planus oral, leukoplakia, kandidiasis hiperplastik, white sponge nevus.",
+        "red_flag": "Area indurasi terfiksasi atau lesi yang tidak membaik setelah kebiasaan parafungsi dihentikan.",
+    },
+    "torus palatinus": {
+        "nama_klinis": "Torus Palatinus",
+        "awam": "Penonjolan tulang jinak pada langit-langit mulut",
+        "urgensi": "Rendah",
+        "deskripsi": "Eksostosis tulang kortikal jinak di garis tengah palatum durum yang dilapisi mukosa normal.",
+        "etiologi": "Variasi anatomis multifaktorial (genetik dan stres fungsional mastikasi).",
+        "tatalaksana": "Tidak memerlukan perawatan bila asimtomatik; eksisi bedah hanya jika mengganggu pembuatan gigi tiruan atau sering tertrauma.",
+        "banding": "Pleomorphic adenoma palatum, abses palatal, kista nasopalatina.",
+        "red_flag": "Pertumbuhan progresif cepat, ulserasi mukosa di atasnya, atau nyeri tulang.",
+    },
+    "fordyce granules": {
+        "nama_klinis": "Fordyce Granules",
+        "awam": "Bintik-bintik kecil kekuningan normal pada mukosa pipi/bibir",
+        "urgensi": "Rendah",
+        "deskripsi": "Kelenjar sebasea ektopik multipel berukuran 1–2 mm berwarna kuning pucat pada mukosa bukal atau vermilion bibir.",
+        "etiologi": "Variasi perkembangan fisiologis normal; bukan penyakit infeksi maupun neoplasma.",
+        "tatalaksana": "Komunikasi, informasi, dan edukasi (KIE) bahwa kondisi ini normal dan tidak memerlukan tindakan medis.",
+        "banding": "Kandidiasis mukosa ringan, milia, koloni bakteri superfisial.",
+        "red_flag": "Tidak ada; rujuk hanya jika terdapat perubahan ulseratif atau massa submukosa yang membesar.",
+    },
+    "linea alba": {
+        "nama_klinis": "Linea Alba Buccalis",
+        "awam": "Garis putih horizontal pada mukosa pipi setinggi bidang gigitan",
+        "urgensi": "Rendah",
+        "deskripsi": "Garis hiperkeratosis friksional berwarna putih keabuan di sepanjang bidang oklusal mukosa bukal.",
+        "etiologi": "Tekanan dan gesekan fisiologis antara mukosa bukal dengan permukaan bukal gigi posterior.",
+        "tatalaksana": "Observasi dan edukasi pasien bahwa temuan ini merupakan variasi fisiologis normal.",
+        "banding": "Lichen planus retikuler, morsicatio buccarum, leukoplakia.",
+        "red_flag": "Bila meluas keluar bidang oklusal atau disertai eritema dan erosi.",
+    },
+}
+
+# ---------- Groq AI Client Setup ----------
+GROQ_MODEL_NAME = os.getenv("GROQ_MODEL_NAME", "llama-3.3-70b-versatile")
+GROQ_API_KEY = ""
+try:
+    GROQ_API_KEY = st.secrets.get("GROQ_API_KEY", "") or os.getenv("GROQ_API_KEY", "")
+except Exception:
+    GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+
+GROQ_INIT_ERROR: Optional[str] = None
 MODEL_AI = None
-GROQ_INIT_ERROR = ""
-
 if Groq is not None and GROQ_API_KEY:
     try:
-        MODEL_AI = Groq(
-            api_key=GROQ_API_KEY,
-            timeout=60.0,
-            max_retries=1,
-        )
-    except Exception as exc:
-        GROQ_INIT_ERROR = f"{type(exc).__name__}: {exc}"
-elif Groq is None:
-    GROQ_INIT_ERROR = "Paket groq belum terpasang. Tambahkan 'groq' ke requirements.txt."
-elif not GROQ_API_KEY:
-    GROQ_INIT_ERROR = "GROQ_API_KEY tidak ditemukan di Streamlit Secrets/environment."
+        MODEL_AI = Groq(api_key=GROQ_API_KEY)
+    except Exception as _exc:
+        GROQ_INIT_ERROR = str(_exc)
 
 
 def _groq_state() -> dict[str, Any]:
-    """State diagnostik Groq terisolasi per sesi pengguna."""
     default = {
+        "call_ok": MODEL_AI is not None,
         "last_error": "",
-        "call_ok": False,
-        "diagnostic": {
-            "status": "Belum dites",
-            "message": "Klik tombol Tes koneksi Groq.",
-            "model_available": None,
-        },
+        "diagnostic": {"status": "SIAP" if MODEL_AI is not None else "TIDAK AKTIF"},
     }
     try:
         if "groq_state" not in st.session_state:
@@ -110,376 +182,144 @@ def _groq_state() -> dict[str, Any]:
         return default
 
 
-def _groq_error_message(exc: Exception) -> str:
-    """Pesan error aman tanpa membocorkan API key."""
-    status = getattr(exc, "status_code", None)
-    response = getattr(exc, "response", None)
-    detail = ""
-    try:
-        if response is not None:
-            detail = response.text[:1000]
-    except Exception:
-        pass
-    raw = str(exc).strip() or type(exc).__name__
-
-    if status == 401:
-        return "Groq HTTP 401: API key tidak valid/tidak terbaca. Periksa GROQ_API_KEY di Streamlit Secrets."
-    if status == 403:
-        return (
-            "Groq HTTP 403 (Forbidden): server Groq menolak request dari aplikasi. "
-            "Model bukan penyebab yang boleh diasumsikan dari status 403. "
-            + (f" Detail server: {detail}" if detail else "")
-        )
-    if status == 404:
-        return f"Groq HTTP 404: endpoint/model tidak ditemukan. Model: {GROQ_MODEL_NAME}."
-    if status == 429:
-        return "Groq HTTP 429: rate limit tercapai. Tunggu sebentar lalu coba lagi."
-    if isinstance(exc, APITimeoutError):
-        return "Groq timeout: server tidak merespons dalam batas waktu."
-    if isinstance(exc, APIConnectionError):
-        return "Groq connection error: Streamlit Cloud tidak berhasil mencapai api.groq.com."
-    return f"Groq error ({type(exc).__name__}): {raw}"
-
-
-def _safe_log_groq(label: str, status: object, detail: str = "") -> None:
-    """Tulis diagnostic ke Cloud Logs tanpa API key."""
-    safe = str(detail).replace(GROQ_API_KEY, "[API_KEY_REDACTED]") if GROQ_API_KEY else str(detail)
-    logging.getLogger("mammouth.groq").warning(
-        "GROQ_DIAGNOSTIC label=%s status=%s detail=%s",
-        label,
-        status,
-        safe[:1200],
-    )
-
-
-def groq_chat(messages: list[dict], max_tokens: int = 1200) -> tuple[Optional[str], Optional[str]]:
-    """Satu pintu untuk semua pemanggilan Groq."""
+def groq_chat(messages: list[dict[str, str]], max_tokens: int = 1200) -> tuple[Optional[str], str]:
     state = _groq_state()
     if MODEL_AI is None:
-        state["last_error"] = GROQ_INIT_ERROR or "Groq belum terhubung."
         state["call_ok"] = False
-        return None, state["last_error"]
+        return None, "Groq client belum terinisialisasi."
     try:
-        response = MODEL_AI.chat.completions.create(
+        resp = MODEL_AI.chat.completions.create(
             model=GROQ_MODEL_NAME,
             messages=messages,
-            temperature=0.2,
+            temperature=0.25,
             max_tokens=max_tokens,
         )
-        text = response.choices[0].message.content if response.choices else None
-        if not text or not text.strip():
-            state["last_error"] = "Groq mengembalikan respons kosong."
-            state["call_ok"] = False
-            return None, state["last_error"]
-        state["last_error"] = ""
+        content = (resp.choices[0].message.content or "").strip()
         state["call_ok"] = True
-        return text.strip(), None
+        state["last_error"] = ""
+        return content, ""
     except Exception as exc:
-        state["last_error"] = _groq_error_message(exc)
+        err = str(exc)
         state["call_ok"] = False
-        _safe_log_groq("chat", getattr(exc, "status_code", "exception"), state["last_error"])
-        return None, state["last_error"]
+        state["last_error"] = err
+        return None, err
 
 
 def test_groq_connection() -> tuple[bool, str]:
-    """Tes jalur Groq yang benar-benar dipakai aplikasi."""
     state = _groq_state()
-
-    if MODEL_AI is None:
-        message = GROQ_INIT_ERROR or "Groq belum siap."
-        state["call_ok"] = False
-        state["diagnostic"] = {
-            "status": "CLIENT TIDAK SIAP",
-            "message": message,
-            "model_available": None,
-        }
-        return False, message
-
-    try:
-        response = MODEL_AI.chat.completions.create(
-            model=GROQ_MODEL_NAME,
-            messages=[
-                {"role": "user", "content": "Balas hanya: OK"},
-            ],
-            temperature=0,
-            max_tokens=128,
-        )
-        reply = response.choices[0].message.content if response.choices else ""
-        if not reply or not reply.strip():
-            raise RuntimeError("Groq mengembalikan respons kosong.")
-
-        state["call_ok"] = True
-        state["last_error"] = ""
-        state["diagnostic"] = {
-            "status": "BERHASIL",
-            "message": f"Groq terhubung dan model '{GROQ_MODEL_NAME}' merespons.",
-            "model_available": True,
-        }
-        return True, f"Groq terhubung. Model '{GROQ_MODEL_NAME}' merespons."
-
-    except Exception as exc:
-        status_code = getattr(exc, "status_code", None)
-        message = _groq_error_message(exc)
-        state["call_ok"] = False
-        state["last_error"] = message
-        state["diagnostic"] = {
-            "status": "API OK, MODEL TIDAK TERSEDIA" if status_code == 404 else "KONEKSI GAGAL",
-            "message": message,
-            "model_available": False if status_code == 404 else None,
-        }
-        _safe_log_groq("chat_test", status_code or "exception", message)
-        return False, message
-
-
-# ------------------------------------------------------------
-# 0. KOMPATIBILITAS API STREAMLIT
-# ------------------------------------------------------------
-def _install_compat_shim() -> None:
-    import inspect
-
-    for name in ("button", "download_button", "form_submit_button", "image",
-                 "dataframe", "altair_chart", "bar_chart", "line_chart", "plotly_chart"):
-        fn = getattr(st, name, None)
-        if fn is None:
-            continue
-        try:
-            params = inspect.signature(fn).parameters
-        except (TypeError, ValueError):
-            continue
-        if "use_container_width" in params:
-            continue
-        has_width = "width" in params
-
-        def wrapper(*args, _fn=fn, _has_width=has_width, **kwargs):
-            legacy = kwargs.pop("use_container_width", None)
-            kwargs.pop("use_column_width", None)
-            if legacy is not None and _has_width and "width" not in kwargs:
-                kwargs["width"] = "stretch" if legacy else "content"
-            return _fn(*args, **kwargs)
-
-        setattr(st, name, wrapper)
-
-
-_install_compat_shim()
+    if not GROQ_API_KEY:
+        state["diagnostic"] = {"status": "API KEY KOSONG"}
+        return False, "GROQ_API_KEY belum dikonfigurasi pada Secrets atau environment."
+    if Groq is None:
+        state["diagnostic"] = {"status": "SDK TIDAK ADA"}
+        return False, "Paket Python `groq` belum terpasang."
+    text, err = groq_chat([{"role": "user", "content": "Balas singkat: OK"}], max_tokens=16)
+    if text:
+        state["diagnostic"] = {"status": "BERHASIL"}
+        return True, f"Koneksi Groq aktif ({GROQ_MODEL_NAME})."
+    if "model" in err.lower() and ("not found" in err.lower() or "decommissioned" in err.lower()):
+        state["diagnostic"] = {"status": "API OK, MODEL TIDAK TERSEDIA"}
+    else:
+        state["diagnostic"] = {"status": "KONEKSI GAGAL"}
+    return False, f"Gagal terhubung ke Groq: {err}"
 
 
 # ============================================================
-# 1. KONFIGURASI
+# 2. TEMA & CSS (CLINICAL WORKSTATION DESIGN SYSTEM)
 # ============================================================
-APP_NAME = "MAMMOUTH"
-APP_TAGLINE = "Oral Screening & Clinical Decision Support"
-APP_VERSION = "6.2"
-KNOWLEDGE_VERSION = "0.1-baseline"
-AI_PIPELINE_VERSION = "0.1-baseline"
-
-DATA_DIR = Path(os.environ.get("MAMMOUTH_DATA_DIR", "mammouth_data"))
-DB_FILE = DATA_DIR / "mammouth.db"
-IMG_DIR = DATA_DIR / "images"
-LEGACY_DB = Path("mammouth.db")
-
-MODEL_FILES = {
-    "YOLOv8": ["best.pt", "yolov8_best.pt"],
-    "YOLOv11": ["yolov11_best.pt", "yolo11_best.pt", "best.pt"],
-    "YOLOv12": ["yolov12_best.pt", "yolo12_best.pt", "best.pt"],
-}
-
-URGENCY_RANK = {"Rendah": 1, "Sedang": 2, "Sedang–Tinggi": 3, "Tinggi": 4}
-RANK_URGENCY = {v: k for k, v in URGENCY_RANK.items()}
-
-LESION_INFO: dict[str, dict[str, Any]] = {
-    "cheek biting": {
-        "nama_klinis": "Morsicatio buccarum",
-        "awam": "Luka akibat kebiasaan menggigit pipi",
-        "urgensi": "Rendah",
-        "deskripsi": (
-            "Mukosa bukal tampak kasar, bergerigi, dan mengelupas putih setinggi garis oklusal "
-            "akibat trauma kunyah berulang. Dapat berlanjut menjadi ulserasi dangkal."
-        ),
-        "etiologi": "Kebiasaan parafungsional, sering menyertai stres, ansietas, atau maloklusi.",
-        "tatalaksana": (
-            "Edukasi penghentian kebiasaan (habit breaking), penghalusan tepi gigi tajam, "
-            "pertimbangkan occlusal guard bila nokturnal. Evaluasi ulang bila menetap >2 minggu."
-        ),
-        "banding": "Leukoplakia, liken planus retikuler, kandidiasis hiperplastik.",
-        "red_flag": "Lesi putih yang tidak bisa dikerok dan menetap >2 minggu perlu biopsi.",
-    },
-    "coated tongue": {
-        "nama_klinis": "Coated tongue",
-        "awam": "Lidah berselaput",
-        "urgensi": "Rendah",
-        "deskripsi": (
-            "Penumpukan debris, keratin yang gagal terdeskuamasi, sisa makanan, dan mikroorganisme "
-            "di dorsum lidah. Sering disertai halitosis dan penurunan sensasi rasa."
-        ),
-        "etiologi": "Kebersihan mulut kurang, diet lunak, xerostomia, merokok, demam, atau antibiotik.",
-        "tatalaksana": "Pembersihan mekanis dengan tongue scraper, hidrasi, DHE, dan evaluasi penyebab xerostomia.",
-        "banding": "Kandidiasis pseudomembran, hairy tongue, hairy leukoplakia.",
-        "red_flag": "Selaput putih yang mudah dikerok dan meninggalkan dasar eritema mengarah ke kandidiasis.",
-    },
-    "karies": {
-        "nama_klinis": "Karies gigi",
-        "awam": "Gigi berlubang",
-        "urgensi": "Sedang–Tinggi",
-        "deskripsi": (
-            "Demineralisasi jaringan keras gigi oleh asam hasil metabolisme bakteri biofilm. "
-            "Tampak sebagai kavitas, bercak putih kapur, atau diskolorasi coklat-hitam."
-        ),
-        "etiologi": "Interaksi biofilm kariogenik, karbohidrat terfermentasi, host rentan, dan waktu.",
-        "tatalaksana": (
-            "Konfirmasi dengan sondasi, tes vitalitas, dan radiograf bitewing/periapikal. "
-            "Rencana restorasi, pulp capping, atau perawatan saluran akar sesuai kedalaman."
-        ),
-        "banding": "Stain ekstrinsik, hipoplasia email, fluorosis, abrasi servikal.",
-        "red_flag": "Nyeri spontan, nokturnal, atau pembengkakan menandakan keterlibatan pulpa/periapikal.",
-    },
-    "linea alba": {
-        "nama_klinis": "Linea alba buccalis",
-        "awam": "Garis putih di pipi bagian dalam",
-        "urgensi": "Rendah",
-        "deskripsi": "Garis keratotik putih horizontal pada mukosa bukal setinggi bidang oklusal, bilateral dan simetris.",
-        "etiologi": "Friksi dan tekanan oklusal ringan yang berlangsung kronis.",
-        "tatalaksana": "Varian normal. Tidak memerlukan terapi; cukup edukasi dan observasi rutin.",
-        "banding": "Cheek biting, liken planus, white sponge nevus.",
-        "red_flag": "Bila unilateral, menebal, atau ulseratif — evaluasi ulang penyebab trauma.",
-    },
-    "lingual varicosites": {
-        "nama_klinis": "Lingual varicosities",
-        "awam": "Pelebaran pembuluh vena di bawah lidah",
-        "urgensi": "Rendah",
-        "deskripsi": "Vena berkelok warna biru-keunguan pada permukaan ventral dan lateral lidah, dapat dikompres.",
-        "etiologi": "Perubahan degeneratif dinding vena terkait usia; dapat menyertai hipertensi pulmonal.",
-        "tatalaksana": "Tidak memerlukan tindakan invasif. Edukasi sifat jinak lesi.",
-        "banding": "Hemangioma, malformasi vaskular, Kaposi sarcoma.",
-        "red_flag": "Lesi vaskular yang tidak dapat dikompres atau mudah berdarah perlu rujukan.",
-    },
-    "stain calculus": {
-        "nama_klinis": "Stain dan kalkulus",
-        "awam": "Karang gigi dan noda",
-        "urgensi": "Sedang",
-        "deskripsi": "Deposit biofilm terkalsifikasi disertai diskolorasi ekstrinsik pada permukaan gigi dan area servikal.",
-        "etiologi": "Mineralisasi plak oleh saliva, diperberat kopi/teh/rokok dan kontrol plak yang buruk.",
-        "tatalaksana": "Scaling dan root planing, poles, instruksi kebersihan mulut, kontrol berkala 6 bulan.",
-        "banding": "Karies servikal, fluorosis, stain intrinsik tetrasiklin.",
-        "red_flag": "Kalkulus subgingiva dengan perdarahan dan resesi mengarah ke periodontitis.",
-    },
-    "torus": {
-        "nama_klinis": "Torus palatinus / mandibularis",
-        "awam": "Tonjolan tulang di langit-langit atau dasar mulut",
-        "urgensi": "Rendah",
-        "deskripsi": "Eksostosis tulang jinak berbatas tegas, tumbuh lambat, ditutupi mukosa normal, umumnya asimtomatik.",
-        "etiologi": "Multifaktorial: genetik, beban oklusal, dan faktor lingkungan.",
-        "tatalaksana": "Observasi. Bedah hanya bila mengganggu fungsi bicara, mastikasi, atau persiapan protesa.",
-        "banding": "Osteoma, abses, neoplasma tulang.",
-        "red_flag": "Pembesaran cepat, nyeri, atau ulserasi di atas tonjolan perlu evaluasi lanjut.",
-    },
-    "ulkus traumatikus": {
-        "nama_klinis": "Ulkus traumatikus",
-        "awam": "Sariawan akibat luka",
-        "urgensi": "Sedang",
-        "deskripsi": "Ulser tunggal dengan dasar kuning-keputihan dan halo eritema, tepi ireguler, nyeri pada kontak.",
-        "etiologi": "Trauma mekanis (tergigit, tepi restorasi/protesa tajam), termal, atau kimiawi.",
-        "tatalaksana": (
-            "Eliminasi faktor kausatif, obat kumur antiseptik, topikal analgesik/kortikosteroid bila perlu. "
-            "Evaluasi ulang 10–14 hari."
-        ),
-        "banding": "Stomatitis aftosa rekuren, ulser herpetik, karsinoma sel skuamosa.",
-        "red_flag": "Ulser >2 minggu, tepi indurasi, atau tidak nyeri wajib dibiopsi untuk menyingkirkan keganasan.",
-    },
-}
-
-DEMO_LABELS = list(LESION_INFO.keys())
-
-
-# ============================================================
-# 2. TEMA & IDENTITAS VISUAL (MODERN HOSPITAL WORKSTATION)
-# ============================================================
-THEMES = {
+THEMES: dict[str, dict[str, str]] = {
     "terang": {
         "bg": "#F4F7FA",
         "surface": "#FFFFFF",
-        "surface2": "#EDF2F7",
+        "surface2": "#F1F5F9",
         "surface3": "#E2E8F0",
-        "border": "#D8E1EB",
-        "border-strong": "#B8C7D9",
+        "border": "#DCE3EC",
+        "border-strong": "#CBD5E1",
         "text": "#0F172A",
         "text-sec": "#334155",
         "muted": "#64748B",
-        "primary": "#026AA2",
-        "primary-hover": "#035388",
+        "primary": "#0284C7",
+        "primary-hover": "#0369A1",
         "primary-soft": "#E0F2FE",
         "primary-border": "#BAE6FD",
         "on-primary": "#FFFFFF",
         "accent": "#0D9488",
         "accent-soft": "#CCFBF1",
-        "danger": "#DC2626",
-        "danger-soft": "#FEF2F2",
-        "danger-border": "#FECACA",
-        "warn": "#D97706",
-        "warn-soft": "#FFFBEB",
-        "warn-border": "#FDE68A",
         "ok": "#059669",
-        "ok-soft": "#ECFDF5",
+        "ok-soft": "#D1FAE5",
         "ok-border": "#A7F3D0",
-        "shadow": "0 1px 3px rgba(15, 23, 42, 0.05)",
+        "warn": "#D97706",
+        "warn-soft": "#FEF3C7",
+        "warn-border": "#FDE68A",
+        "danger": "#DC2626",
+        "danger-soft": "#FEE2E2",
+        "danger-border": "#FECACA",
+        "nav-active-bg": "#E0F2FE",
+        "nav-active-text": "#0369A1",
+        "shadow": "0 1px 2px rgba(15, 23, 42, 0.05)",
     },
     "gelap": {
-        "bg": "#0B111A",
-        "surface": "#111926",
-        "surface2": "#172233",
-        "surface3": "#1E2C42",
-        "border": "#233247",
-        "border-strong": "#334763",
+        "bg": "#080D16",
+        "surface": "#0E1624",
+        "surface2": "#162135",
+        "surface3": "#1E2D47",
+        "border": "#22304A",
+        "border-strong": "#324568",
         "text": "#F1F5F9",
         "text-sec": "#CBD5E1",
-        "muted": "#8A9BB2",
+        "muted": "#8A9BB8",
         "primary": "#38BDF8",
         "primary-hover": "#7DD3FC",
-        "primary-soft": "#0C2D48",
-        "primary-border": "#164E78",
-        "on-primary": "#061826",
+        "primary-soft": "rgba(56, 189, 248, 0.14)",
+        "primary-border": "rgba(56, 189, 248, 0.32)",
+        "on-primary": "#061322",
         "accent": "#2DD4BF",
-        "accent-soft": "#113836",
-        "danger": "#F87171",
-        "danger-soft": "#351519",
-        "danger-border": "#68232B",
-        "warn": "#FBBF24",
-        "warn-soft": "#342410",
-        "warn-border": "#66461A",
+        "accent-soft": "rgba(45, 212, 191, 0.14)",
         "ok": "#34D399",
-        "ok-soft": "#0F3126",
-        "ok-border": "#1B5944",
-        "shadow": "0 1px 4px rgba(0, 0, 0, 0.4)",
+        "ok-soft": "rgba(52, 211, 153, 0.14)",
+        "ok-border": "rgba(52, 211, 153, 0.32)",
+        "warn": "#FBBF24",
+        "warn-soft": "rgba(251, 191, 36, 0.14)",
+        "warn-border": "rgba(251, 191, 36, 0.32)",
+        "danger": "#F87171",
+        "danger-soft": "rgba(248, 113, 113, 0.14)",
+        "danger-border": "rgba(248, 113, 113, 0.32)",
+        "nav-active-bg": "rgba(56, 189, 248, 0.16)",
+        "nav-active-text": "#38BDF8",
+        "shadow": "0 2px 6px rgba(0, 0, 0, 0.32)",
     },
 }
 
 CSS_BASE = """
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700&display=swap');
 
-html, body, [class*="css"], .stApp, input, textarea, select, button {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+html, body, [class*="css"] {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--text);
 }
-.stApp { background: var(--bg); color: var(--text); }
-.block-container {
-    padding-top: 1.25rem;
-    padding-bottom: 3.5rem;
-    max-width: 1360px;
+.stApp {
+    background-color: var(--bg);
 }
-.block-container > div[data-testid="stVerticalBlock"] { gap: 1.05rem; }
-
-h1, h2, h3, h4, h5 {
-    font-family: 'Plus Jakarta Sans', 'Inter', sans-serif !important;
-    color: var(--text) !important;
+h1, h2, h3, h4 {
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    color: var(--text);
     letter-spacing: -0.02em;
 }
-h1 { font-size: 1.68rem !important; font-weight: 700 !important; }
-h2 { font-size: 1.2rem !important; font-weight: 700 !important; margin: 1.2rem 0 .6rem 0 !important; }
-h3 { font-size: 1rem !important; font-weight: 600 !important; margin: .9rem 0 .5rem 0 !important; }
-p, li, label, span, div { color: var(--text); }
-a { color: var(--primary); }
-
 .mono {
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace !important;
-    font-variant-numeric: tabular-nums;
+    font-family: 'JetBrains Mono', monospace;
+}
+
+/* Fix Top Chrome & Main Container Spacing so Workstation Bar Never Clips */
+header[data-testid="stHeader"] {
+    background: transparent !important;
+    height: 2.5rem !important;
+}
+.stMainBlockContainer,
+[data-testid="stAppViewBlockContainer"],
+.block-container {
+    padding-top: 2.75rem !important;
+    padding-bottom: 2rem !important;
+    max-width: 1320px !important;
 }
 
 /* Top Clinical Workstation Bar */
@@ -489,10 +329,10 @@ a { color: var(--primary); }
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 12px;
-    background: var(--surface);
+    background-color: var(--surface);
     border: 1px solid var(--border);
     border-radius: 10px;
-    padding: 10px 18px;
+    padding: 11px 18px;
     margin-bottom: .75rem;
     box-shadow: var(--shadow);
 }
@@ -508,21 +348,21 @@ a { color: var(--primary); }
     color: var(--primary);
 }
 .ws-cross {
-    width: 16px;
-    height: 16px;
+    width: 17px;
+    height: 17px;
     border-radius: 4px;
-    background: var(--primary);
+    background-color: var(--primary);
     color: var(--on-primary);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     font-weight: 700;
-    font-size: .78rem;
+    font-size: .8rem;
     line-height: 1;
 }
 .ws-sep { color: var(--border-strong); font-size: .85rem; }
-.ws-module { font-size: .82rem; font-weight: 600; color: var(--text); }
-.ws-facility { font-size: .8rem; color: var(--muted); }
+.ws-module { font-size: .83rem; font-weight: 600; color: var(--text); }
+.ws-facility { font-size: .79rem; color: var(--muted); }
 .ws-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .status-chip {
@@ -534,7 +374,7 @@ a { color: var(--primary); }
     font-family: 'JetBrains Mono', monospace;
     font-size: .7rem;
     font-weight: 500;
-    background: var(--surface2);
+    background-color: var(--surface2);
     border: 1px solid var(--border);
     color: var(--text-sec);
 }
@@ -542,11 +382,11 @@ a { color: var(--primary); }
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--ok);
+    background-color: var(--ok);
     display: inline-block;
 }
-.status-dot.warn { background: var(--warn); }
-.status-dot.info { background: var(--primary); }
+.status-dot.warn { background-color: var(--warn); }
+.status-dot.info { background-color: var(--primary); }
 
 /* Page Header */
 .page-head {
@@ -556,28 +396,28 @@ a { color: var(--primary); }
     flex-wrap: wrap;
     gap: 12px;
     padding-bottom: 12px;
-    margin-bottom: .4rem;
+    margin-bottom: .45rem;
     border-bottom: 1px solid var(--border);
 }
-.page-head h1 { margin: 0 0 3px 0; line-height: 1.2; }
+.page-head h1 { margin: 0 0 3px 0; font-size: 1.75rem; line-height: 1.2; }
 .page-head p { color: var(--muted); margin: 0; font-size: .87rem; max-width: 74ch; line-height: 1.5; }
 
 /* Card Containers */
 [data-testid="stVerticalBlockBorderWrapper"] {
-    background: var(--surface);
+    background-color: var(--surface);
     border-radius: 10px;
     box-shadow: var(--shadow);
 }
-[data-testid="stVerticalBlockBorderWrapper"] > div > [data-testid="stVerticalBlock"] { gap: .9rem; }
+[data-testid="stVerticalBlockBorderWrapper"] > div > [data-testid="stVerticalBlock"] { gap: .85rem; }
 div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"]) {
     border-color: var(--border) !important;
 }
 
-[data-testid="stHorizontalBlock"] { gap: 1.15rem; align-items: flex-start; }
+[data-testid="stHorizontalBlock"] { gap: 1rem; align-items: stretch; }
 
 /* Hospital KPI Metric Cards */
 .kpi {
-    background: var(--surface);
+    background-color: var(--surface);
     border: 1px solid var(--border);
     border-top: 3px solid var(--primary);
     border-radius: 10px;
@@ -614,7 +454,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     margin: 2px 0 10px 0;
 }
 .step-item {
-    background: var(--surface);
+    background-color: var(--surface);
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 9px 12px;
@@ -624,7 +464,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 }
 .step-item.done {
     border-color: var(--primary-border);
-    background: var(--primary-soft);
+    background-color: var(--primary-soft);
 }
 .step-num {
     font-family: 'JetBrains Mono', monospace;
@@ -632,12 +472,12 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     font-weight: 600;
     padding: 2px 6px;
     border-radius: 4px;
-    background: var(--surface2);
+    background-color: var(--surface2);
     color: var(--muted);
     border: 1px solid var(--border);
 }
 .step-item.done .step-num {
-    background: var(--primary);
+    background-color: var(--primary);
     color: var(--on-primary);
     border-color: var(--primary);
 }
@@ -651,7 +491,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 10px;
-    background: var(--surface2);
+    background-color: var(--surface2);
     border: 1px solid var(--border);
     border-left: 3px solid var(--primary);
     border-radius: 8px;
@@ -667,7 +507,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     border: 1px solid var(--border);
     border-left: 4px solid var(--primary);
     border-radius: 8px;
-    background: var(--surface2);
+    background-color: var(--surface2);
     padding: 15px 18px;
     margin: 10px 0 12px 0;
 }
@@ -709,11 +549,11 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     border: 1px solid transparent;
     white-space: nowrap;
 }
-.pill.low  { background: var(--ok-soft);     color: var(--ok);     border-color: var(--ok-border); }
-.pill.med  { background: var(--warn-soft);   color: var(--warn);   border-color: var(--warn-border); }
-.pill.high { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
-.pill.info { background: var(--primary-soft); color: var(--primary); border-color: var(--primary-border); }
-.pill.neutral { background: var(--surface2); color: var(--text-sec); border-color: var(--border); }
+.pill.low  { background-color: var(--ok-soft);     color: var(--ok);     border-color: var(--ok-border); }
+.pill.med  { background-color: var(--warn-soft);   color: var(--warn);   border-color: var(--warn-border); }
+.pill.high { background-color: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
+.pill.info { background-color: var(--primary-soft); color: var(--primary); border-color: var(--primary-border); }
+.pill.neutral { background-color: var(--surface2); color: var(--text-sec); border-color: var(--border); }
 
 /* Detection & Telemetry Rows */
 .det-row {
@@ -730,11 +570,11 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 .meter {
     height: 6px;
     border-radius: 3px;
-    background: var(--surface3);
+    background-color: var(--surface3);
     width: 112px;
     overflow: hidden;
 }
-.meter > span { display: block; height: 100%; background: var(--primary); border-radius: 3px; }
+.meter > span { display: block; height: 100%; background-color: var(--primary); border-radius: 3px; }
 
 /* Bedside Vital Signs Telemetry Strip */
 .vital-grid {
@@ -746,7 +586,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 .vital-cell {
     border: 1px solid var(--border);
     border-radius: 8px;
-    background: var(--surface);
+    background-color: var(--surface);
     padding: 10px 13px;
     box-shadow: var(--shadow);
 }
@@ -767,31 +607,43 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
     color: var(--text);
 }
 
-/* Sidebar Clinical Navigation Rail */
-[data-testid="stSidebar"] {
-    background: var(--surface) !important;
-    border-right: 1px solid var(--border);
+/* ============================================================
+   SIDEBAR: SLEEK HOSPITAL NAVIGATION RAIL (FIXED ALIGNMENT & CONTRAST)
+   ============================================================ */
+section[data-testid="stSidebar"] {
+    background-color: var(--surface) !important;
+    border-right: 1px solid var(--border) !important;
+    min-width: 248px !important;
+    max-width: 268px !important;
 }
-[data-testid="stSidebar"] .block-container { padding-top: 1.25rem; }
-[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: .5rem; }
+section[data-testid="stSidebar"] [data-testid="stSidebarHeader"] {
+    height: 1.6rem !important;
+    padding: .25rem .75rem 0 .75rem !important;
+}
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {
+    padding: .15rem .85rem .9rem .85rem !important;
+}
+section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+    gap: .14rem !important;
+}
 
 .brand-box {
     display: flex;
     align-items: center;
-    gap: 11px;
-    padding: 2px 2px 12px 2px;
+    gap: 10px;
+    padding: 0 2px 10px 2px;
     border-bottom: 1px solid var(--border);
-    margin-bottom: 4px;
+    margin-bottom: 2px;
 }
 .brand-mark-box {
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
-    background: var(--primary);
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    background-color: var(--primary);
     color: var(--on-primary);
     font-family: 'Plus Jakarta Sans', sans-serif;
     font-weight: 700;
-    font-size: 1.25rem;
+    font-size: 1.15rem;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -800,7 +652,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 .brand-title {
     font-family: 'Plus Jakarta Sans', sans-serif;
     font-weight: 700;
-    font-size: 1.05rem;
+    font-size: .98rem;
     letter-spacing: .02em;
     color: var(--text);
     line-height: 1.1;
@@ -808,78 +660,175 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVert
 }
 .brand-sub {
     color: var(--muted);
-    font-size: .69rem;
+    font-size: .67rem;
     margin: 2px 0 0 0;
 }
 .nav-section {
-    font-size: .65rem;
+    font-size: .62rem;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: .07em;
+    letter-spacing: .08em;
     color: var(--muted);
-    margin: 10px 0 2px 4px;
+    margin: 9px 0 2px 6px;
 }
 
+/* Sidebar Navigation Links (Borderless, Left-Aligned, Subtle Active Rail) */
+section[data-testid="stSidebar"] div[data-testid="stButton"] button {
+    width: 100% !important;
+    min-height: 33px !important;
+    padding: 5px 10px !important;
+    border-radius: 7px !important;
+    border: none !important;
+    border-left: 3px solid transparent !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+    transition: background-color .12s ease, color .12s ease;
+}
+section[data-testid="stSidebar"] div[data-testid="stButton"] button > div,
+section[data-testid="stSidebar"] div[data-testid="stButton"] button [data-testid="stMarkdownContainer"],
+section[data-testid="stSidebar"] div[data-testid="stButton"] button p {
+    width: 100% !important;
+    text-align: left !important;
+    justify-content: flex-start !important;
+    font-size: .82rem !important;
+    font-weight: 500 !important;
+    color: var(--text-sec) !important;
+    margin: 0 !important;
+}
+section[data-testid="stSidebar"] div[data-testid="stButton"] button:hover {
+    background-color: var(--surface2) !important;
+}
+section[data-testid="stSidebar"] div[data-testid="stButton"] button:hover p {
+    color: var(--text) !important;
+}
+
+/* Active Sidebar Menu Item */
+section[data-testid="stSidebar"] div[data-testid="stButton"] button[data-testid="stBaseButton-primary"],
+section[data-testid="stSidebar"] div[data-testid="stButton"] button[kind="primary"] {
+    background-color: var(--nav-active-bg) !important;
+    border-left: 3px solid var(--primary) !important;
+}
+section[data-testid="stSidebar"] div[data-testid="stButton"] button[data-testid="stBaseButton-primary"] p,
+section[data-testid="stSidebar"] div[data-testid="stButton"] button[kind="primary"] p {
+    color: var(--nav-active-text) !important;
+    font-weight: 600 !important;
+}
+
+/* Bottom Clinician Card & Utility Buttons inside Sidebar */
 .who-card {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 9px;
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 10px 12px;
-    background: var(--surface2);
-    margin-top: 4px;
+    padding: 8px 10px;
+    background-color: var(--surface2);
+    margin: 6px 0 6px 0;
 }
 .avatar-badge {
-    width: 34px;
-    height: 34px;
+    width: 30px;
+    height: 30px;
     border-radius: 7px;
-    background: var(--primary-soft);
+    background-color: var(--primary-soft);
     border: 1px solid var(--primary-border);
     color: var(--primary);
     font-family: 'Plus Jakarta Sans', sans-serif;
     font-weight: 700;
-    font-size: .78rem;
+    font-size: .74rem;
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
 }
-.who-card .name { font-weight: 600; font-size: .83rem; margin: 0; line-height: 1.25; }
-.who-card .role { color: var(--muted); font-size: .71rem; margin: 2px 0 0 0; }
+.who-card .name { font-weight: 600; font-size: .8rem; margin: 0; line-height: 1.2; color: var(--text); }
+.who-card .role { color: var(--muted); font-size: .68rem; margin: 2px 0 0 0; }
 
-/* Buttons */
-.stButton > button, .stDownloadButton > button, .stFormSubmitButton > button {
+section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] {
+    gap: .4rem !important;
+}
+section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] div[data-testid="stButton"] button,
+section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button[data-testid="stBaseButton-secondary"],
+section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button[kind="secondary"] {
+    justify-content: center !important;
+    text-align: center !important;
+    border: 1px solid var(--border-strong) !important;
+    border-left: 1px solid var(--border-strong) !important;
+    background-color: var(--surface2) !important;
+    color: var(--text) !important;
+    padding: 5px 8px !important;
+    min-height: 32px !important;
+}
+section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button > div,
+section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button [data-testid="stMarkdownContainer"],
+section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button p {
+    text-align: center !important;
+    justify-content: center !important;
+    font-size: .75rem !important;
+    font-weight: 600 !important;
+    color: var(--text) !important;
+}
+section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button:hover {
+    border-color: var(--primary) !important;
+    background-color: var(--primary-soft) !important;
+}
+section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button:hover p {
+    color: var(--primary) !important;
+}
+
+/* ============================================================
+   MAIN CONTENT BUTTONS (LIGHT & DARK SAFE)
+   ============================================================ */
+.stApp [data-testid="stMain"] button[data-testid="stBaseButton-secondary"],
+.stApp [data-testid="stMain"] button[kind="secondary"],
+.stApp [data-testid="stMain"] .stDownloadButton > button {
     border-radius: 8px !important;
     font-weight: 600 !important;
     font-size: .83rem !important;
     padding: .46rem .95rem !important;
-    border: 1px solid var(--border) !important;
-    background: var(--surface) !important;
-    color: var(--text-sec) !important;
+    border: 1px solid var(--border-strong) !important;
+    background-color: var(--surface2) !important;
+    color: var(--text) !important;
     transition: all .14s ease;
 }
-.stButton > button:hover, .stDownloadButton > button:hover, .stFormSubmitButton > button:hover {
+.stApp [data-testid="stMain"] button[data-testid="stBaseButton-secondary"] p,
+.stApp [data-testid="stMain"] button[kind="secondary"] p,
+.stApp [data-testid="stMain"] .stDownloadButton > button p {
+    color: var(--text) !important;
+}
+.stApp [data-testid="stMain"] button[data-testid="stBaseButton-secondary"]:hover,
+.stApp [data-testid="stMain"] button[kind="secondary"]:hover,
+.stApp [data-testid="stMain"] .stDownloadButton > button:hover {
     border-color: var(--primary) !important;
+    background-color: var(--primary-soft) !important;
+}
+.stApp [data-testid="stMain"] button[data-testid="stBaseButton-secondary"]:hover p,
+.stApp [data-testid="stMain"] button[kind="secondary"]:hover p,
+.stApp [data-testid="stMain"] .stDownloadButton > button:hover p {
     color: var(--primary) !important;
-    background: var(--surface2) !important;
-}
-.stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primary"],
-.stDownloadButton > button[kind="primary"] {
-    background: var(--primary) !important;
-    color: var(--on-primary) !important;
-    border-color: var(--primary) !important;
-}
-.stButton > button[kind="primary"]:hover, .stFormSubmitButton > button[kind="primary"]:hover {
-    background: var(--primary-hover) !important;
-    color: var(--on-primary) !important;
 }
 
-/* Sidebar Nav Button Alignment */
-[data-testid="stSidebar"] .stButton > button {
-    justify-content: flex-start !important;
-    text-align: left !important;
-    padding: .46rem .85rem !important;
+.stApp [data-testid="stMain"] button[data-testid="stBaseButton-primary"],
+.stApp [data-testid="stMain"] button[kind="primary"] {
+    border-radius: 8px !important;
+    font-weight: 600 !important;
+    font-size: .83rem !important;
+    padding: .46rem .95rem !important;
+    background-color: var(--primary) !important;
+    color: var(--on-primary) !important;
+    border: 1px solid var(--primary) !important;
+}
+.stApp [data-testid="stMain"] button[data-testid="stBaseButton-primary"] p,
+.stApp [data-testid="stMain"] button[kind="primary"] p {
+    color: var(--on-primary) !important;
+}
+.stApp [data-testid="stMain"] button[data-testid="stBaseButton-primary"]:hover,
+.stApp [data-testid="stMain"] button[kind="primary"]:hover {
+    background-color: var(--primary-hover) !important;
+    border-color: var(--primary-hover) !important;
 }
 
 button:focus-visible, a:focus-visible, input:focus-visible {
@@ -890,7 +839,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 /* Inputs */
 input, textarea, [data-baseweb="select"] > div {
     border-radius: 8px !important;
-    background: var(--surface) !important;
+    background-color: var(--surface) !important;
     color: var(--text) !important;
     border-color: var(--border) !important;
     font-size: .87rem !important;
@@ -918,7 +867,7 @@ input, textarea, [data-baseweb="select"] > div {
 }
 .stTabs [aria-selected="true"] {
     color: var(--primary) !important;
-    background: var(--primary-soft) !important;
+    background-color: var(--primary-soft) !important;
     border-bottom: 2px solid var(--primary) !important;
 }
 .stTabs [data-baseweb="tab-panel"] { padding-top: .95rem; }
@@ -927,7 +876,7 @@ input, textarea, [data-baseweb="select"] > div {
 [data-testid="stExpander"] {
     border: 1px solid var(--border) !important;
     border-radius: 8px !important;
-    background: var(--surface);
+    background-color: var(--surface);
     margin-bottom: .15rem;
 }
 [data-testid="stExpander"] summary { padding: .52rem .85rem !important; }
@@ -936,7 +885,7 @@ input, textarea, [data-baseweb="select"] > div {
     border-radius: 8px;
     overflow: hidden;
 }
-hr { border-color: var(--border); margin: 1.2rem 0; }
+hr { border-color: var(--border); margin: .85rem 0; }
 [data-testid="stCameraInput"] button { border-radius: 8px !important; }
 
 /* Hospital Login Portal */
@@ -946,11 +895,11 @@ hr { border-color: var(--border); margin: 1.2rem 0; }
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 10px;
-    background: var(--surface);
+    background-color: var(--surface);
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 11px 20px;
-    margin-bottom: 1.4rem;
+    margin-bottom: 1.3rem;
     box-shadow: var(--shadow);
 }
 .login-eyebrow {
@@ -959,7 +908,7 @@ hr { border-color: var(--border); margin: 1.2rem 0; }
     gap: 8px;
     padding: 4px 10px;
     border-radius: 6px;
-    background: var(--primary-soft);
+    background-color: var(--primary-soft);
     border: 1px solid var(--primary-border);
     color: var(--primary);
     font-family: 'JetBrains Mono', monospace;
@@ -971,7 +920,7 @@ hr { border-color: var(--border); margin: 1.2rem 0; }
 }
 .auth-title {
     font-family: 'Plus Jakarta Sans', sans-serif;
-    font-size: 2.55rem;
+    font-size: 2.5rem;
     font-weight: 700;
     color: var(--text);
     letter-spacing: -.035em;
@@ -980,7 +929,7 @@ hr { border-color: var(--border); margin: 1.2rem 0; }
 }
 .auth-title span { color: var(--primary); }
 .auth-sub {
-    font-size: 1.02rem;
+    font-size: 1rem;
     color: var(--text-sec);
     margin: 8px 0 0 0;
     font-weight: 600;
@@ -999,7 +948,7 @@ hr { border-color: var(--border); margin: 1.2rem 0; }
     margin: 20px 0 0 0;
 }
 .spec-card {
-    background: var(--surface);
+    background-color: var(--surface);
     border: 1px solid var(--border);
     border-radius: 9px;
     padding: 13px 15px;
@@ -1027,7 +976,7 @@ hr { border-color: var(--border); margin: 1.2rem 0; }
 }
 .pipeline-box {
     margin-top: 16px;
-    background: var(--surface);
+    background-color: var(--surface);
     border: 1px solid var(--border);
     border-radius: 9px;
     padding: 14px 16px;
@@ -1049,17 +998,17 @@ hr { border-color: var(--border); margin: 1.2rem 0; }
     gap: 8px;
 }
 .pipe-node {
-    background: var(--surface2);
+    background-color: var(--surface2);
     border: 1px solid var(--border);
     border-radius: 7px;
     padding: 9px 11px;
 }
 .pipe-node.primary {
-    background: var(--primary-soft);
+    background-color: var(--primary-soft);
     border-color: var(--primary-border);
 }
 .pipe-node.accent {
-    background: var(--accent-soft);
+    background-color: var(--accent-soft);
     border-color: var(--ok-border);
 }
 .pipe-tag {
@@ -1084,7 +1033,7 @@ hr { border-color: var(--border); margin: 1.2rem 0; }
     margin-top: 12px;
     padding: 10px 13px;
     border-radius: 8px;
-    background: var(--surface2);
+    background-color: var(--surface2);
     border: 1px solid var(--border);
     font-size: .76rem;
     color: var(--muted);
@@ -1617,7 +1566,7 @@ def migrate_legacy() -> Optional[str]:
         if n_user or n_exam:
             return f"Data versi lama dipindahkan: {n_user} akun, {n_exam} pemeriksaan."
         return None
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         meta_set("legacy_migrated", "1")
         return f"Migrasi data lama dilewati ({exc})."
 
@@ -1639,7 +1588,7 @@ def load_model(version: str, weight_path: str):
         return None
     try:
         return YOLO(weight_path)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
 
 
@@ -1668,8 +1617,10 @@ def run_demo_inference(image: Image.Image, conf: float) -> tuple[list[dict], Ima
     for label in rng.sample(DEMO_LABELS, k=min(n, len(DEMO_LABELS))):
         c = round(rng.uniform(max(conf, 0.3), 0.96), 4)
         x1, y1 = rng.uniform(0.05, 0.5) * w, rng.uniform(0.05, 0.5) * h
-        dets.append({"label": label, "confidence": c,
-                     "x1": x1, "y1": y1, "x2": x1 + 0.3 * w, "y2": y1 + 0.28 * h})
+        dets.append({
+            "label": label, "confidence": c,
+            "x1": x1, "y1": y1, "x2": x1 + 0.3 * w, "y2": y1 + 0.28 * h,
+        })
     dets.sort(key=lambda d: d["confidence"], reverse=True)
     return dets, image.copy()
 
@@ -1693,11 +1644,15 @@ def fallback_synthesize(detections: list[dict], anam: dict) -> str:
 
     if not detections:
         if sev >= 4:
-            return (f"Tidak ada anomali visual yang terdeteksi, namun pasien melaporkan nyeri VAS {sev}/10. "
-                    "Pertimbangkan sumber non-visual: pulpa, periodontal, sendi temporomandibula, atau nyeri rujukan. "
-                    "Lanjutkan pemeriksaan klinis langsung dan radiografis.")
-        return ("Tidak ada anomali visual yang terdeteksi pada citra ini. Hasil negatif tidak menyingkirkan penyakit — "
-                "sesuaikan dengan keluhan dan pemeriksaan klinis langsung.")
+            return (
+                f"Tidak ada anomali visual yang terdeteksi, namun pasien melaporkan nyeri VAS {sev}/10. "
+                "Pertimbangkan sumber non-visual: pulpa, periodontal, sendi temporomandibula, atau nyeri rujukan. "
+                "Lanjutkan pemeriksaan klinis langsung dan radiografis."
+            )
+        return (
+            "Tidak ada anomali visual yang terdeteksi pada citra ini. Hasil negatif tidak menyingkirkan penyakit — "
+            "sesuaikan dengan keluhan dan pemeriksaan klinis langsung."
+        )
 
     lines = []
     for d in detections:
@@ -1708,26 +1663,36 @@ def fallback_synthesize(detections: list[dict], anam: dict) -> str:
 
         if key == "karies":
             if sev >= 6 or "denyut" in char or "spontan" in char or "malam" in char:
-                lines.append(f"{nama} ({conf_txt}) dengan nyeri berat/spontan — arahkan ke pulpitis ireversibel; "
-                             "perlu tes vitalitas dan radiograf periapikal.")
+                lines.append(
+                    f"{nama} ({conf_txt}) dengan nyeri berat/spontan — arahkan ke pulpitis ireversibel; "
+                    "perlu tes vitalitas dan radiograf periapikal."
+                )
             elif sev >= 3 or "ngilu" in char or "manis" in char or "dingin" in aggr:
-                lines.append(f"{nama} ({conf_txt}) dengan hipersensitivitas yang mereda setelah stimulus dihilangkan — "
-                             "arahkan ke pulpitis reversibel.")
+                lines.append(
+                    f"{nama} ({conf_txt}) dengan hipersensitivitas yang mereda setelah stimulus dihilangkan — "
+                    "arahkan ke pulpitis reversibel."
+                )
             else:
                 lines.append(f"{nama} ({conf_txt}) tanpa keluhan nyeri — karies asimtomatik; tentukan kedalaman secara klinis.")
         elif key in {"ulkus traumatikus", "cheek biting"}:
             lama = any(t in onset for t in ["minggu", "bulan", "tahun"])
             if lama:
-                lines.append(f"{nama} ({conf_txt}) yang menetap lebih dari dua minggu — wajib evaluasi ulang dan "
-                             "pertimbangkan biopsi untuk menyingkirkan keganasan.")
+                lines.append(
+                    f"{nama} ({conf_txt}) yang menetap lebih dari dua minggu — wajib evaluasi ulang dan "
+                    "pertimbangkan biopsi untuk menyingkirkan keganasan."
+                )
             elif sev >= 5:
-                lines.append(f"{nama} ({conf_txt}) fase akut dengan nyeri VAS {sev}/10 — eliminasi faktor trauma dan "
-                             "berikan topikal analgesik.")
+                lines.append(
+                    f"{nama} ({conf_txt}) fase akut dengan nyeri VAS {sev}/10 — eliminasi faktor trauma dan "
+                    "berikan topikal analgesik."
+                )
             else:
                 lines.append(f"{nama} ({conf_txt}) indolen atau dalam fase penyembuhan — cukup observasi dan habit breaking.")
         elif key == "stain calculus":
-            lines.append(f"{nama} ({conf_txt}) — indikasi scaling dan root planing; periksa perdarahan gingiva dan "
-                         "kedalaman poket sebagai tanda periodontitis.")
+            lines.append(
+                f"{nama} ({conf_txt}) — indikasi scaling dan root planing; periksa perdarahan gingiva dan "
+                "kedalaman poket sebagai tanda periodontitis."
+            )
         elif key == "coated tongue":
             extra = " Disertai keluhan nyeri, pertimbangkan kandidiasis." if sev >= 3 else ""
             lines.append(f"{nama} ({conf_txt}) — perbaiki kebersihan lidah dan telusuri xerostomia.{extra}")
@@ -1799,9 +1764,9 @@ def agent2_sync(agent1_text: str, detections: list[dict]) -> str:
     {distribusi}
 
     Tugas Anda:
-1. Sinkronkan apakah hasil visual YOLO mengonfirmasi, membantah, atau menambah informasi dari suspek awal Kecerdasan 1.
-2. Berikan SINTESIS KLINIS AKHIR (1-2 paragraf profesional berbahasa Indonesia).
-3. Bedakan antara probabilitas diagnosis dan angka keyakinan objek YOLO.
+    1. Sinkronkan apakah hasil visual YOLO mengonfirmasi, membantah, atau menambah informasi dari suspek awal Kecerdasan 1.
+    2. Berikan SINTESIS KLINIS AKHIR (1-2 paragraf profesional berbahasa Indonesia).
+    3. Bedakan antara probabilitas diagnosis dan angka keyakinan objek YOLO.
     """
     text, error = groq_chat(
         [
@@ -1866,7 +1831,7 @@ def load_stored(path: Optional[str]) -> Optional[Image.Image]:
         try:
             with Image.open(path) as im:
                 return im.copy()
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
     return None
 
@@ -1980,16 +1945,20 @@ def kpi(label: str, value: str, sub: str = "", color: str = "text", border_tone:
 
 def build_report_html(exam: dict, clinician: str, institution: str) -> str:
     b64 = img_to_b64(exam.get("annot_path") or exam.get("image_path"))
-    img_block = (f"<img src='data:image/jpeg;base64,{b64}' alt='Citra pemeriksaan'>"
-                 if b64 else "<p class='muted'>Citra tidak tersimpan pada pemeriksaan ini.</p>")
+    img_block = (
+        f"<img src='data:image/jpeg;base64,{b64}' alt='Citra pemeriksaan'>"
+        if b64 else "<p class='muted'>Citra tidak tersimpan pada pemeriksaan ini.</p>"
+    )
     rows = "".join(
         f"<tr><td>{esc(d['label'])}</td><td>{esc(LESION_INFO.get(d['label'].lower(), {}).get('nama_klinis', '—'))}</td>"
         f"<td class='num'>{d['confidence']*100:.1f}%</td></tr>"
         for d in exam.get("detections", [])
     ) or "<tr><td colspan='3' class='muted'>Tidak ada anomali terdeteksi.</td></tr>"
 
-    olds = [("Onset", "o_onset"), ("Lokasi", "l_location"), ("Durasi", "d_duration"), ("Karakter", "c_character"),
-            ("Memperberat", "a_aggravating"), ("Meredakan", "r_relieving"), ("Waktu", "t_timing")]
+    olds = [
+        ("Onset", "o_onset"), ("Lokasi", "l_location"), ("Durasi", "d_duration"), ("Karakter", "c_character"),
+        ("Memperberat", "a_aggravating"), ("Meredakan", "r_relieving"), ("Waktu", "t_timing"),
+    ]
     anam_rows = "".join(f"<tr><th>{esc(lab)}</th><td>{esc(exam.get(k) or '—')}</td></tr>" for lab, k in olds)
     anam_rows += f"<tr><th>Skala nyeri</th><td>{int(exam.get('s_severity', 0) or 0)}/10</td></tr>"
 
@@ -2000,8 +1969,9 @@ def build_report_html(exam: dict, clinician: str, institution: str) -> str:
         except (TypeError, ValueError):
             age_years = None
 
-    has_vitals = any(exam.get(k) for k in
-                     ("bp_systolic", "bp_diastolic", "pulse_rate", "resp_rate", "weight_kg", "height_cm", "bmi"))
+    has_vitals = any(
+        exam.get(k) for k in ("bp_systolic", "bp_diastolic", "pulse_rate", "resp_rate", "weight_kg", "height_cm", "bmi")
+    )
     vital_section = ""
     if has_vitals:
         cat, _ = bmi_category(exam.get("bmi"), age_years)
@@ -2016,7 +1986,9 @@ def build_report_html(exam: dict, clinician: str, institution: str) -> str:
         )
         vital_section = f"<h2>Tanda-tanda vital</h2>\n<table>{vital_rows}</table>"
 
-    demo_note = ("<p class='warn'>Pemeriksaan ini dijalankan dalam mode simulasi/demo. Kotak deteksi bukan keluaran model klinis.</p>") if exam.get("is_demo") else ""
+    demo_note = (
+        "<p class='warn'>Pemeriksaan ini dijalankan dalam mode simulasi/demo. Kotak deteksi bukan keluaran model klinis.</p>"
+    ) if exam.get("is_demo") else ""
 
     birth_txt = str(int(exam["birth_year"])) if pd.notna(exam.get("birth_year")) else "—"
     synth_html = exam.get("synthesis") or "—"
@@ -2087,11 +2059,13 @@ def build_export_zip(user_id: str, include_images: bool = True) -> bytes:
         z.writestr("pemeriksaan.csv", exams.to_csv(index=False))
         z.writestr("deteksi.csv", dets.to_csv(index=False))
         z.writestr("pasien.csv", pats.to_csv(index=False))
-        z.writestr("README.txt",
-                   f"Ekspor data MAMMOUTH v{APP_VERSION}\n"
-                   f"Dibuat: {datetime.now():%Y-%m-%d %H:%M}\n"
-                   f"Berisi seluruh data milik satu akun: pasien, pemeriksaan, deteksi"
-                   f"{', dan citra' if include_images else ''}.\n")
+        z.writestr(
+            "README.txt",
+            f"Ekspor data MAMMOUTH v{APP_VERSION}\n"
+            f"Dibuat: {datetime.now():%Y-%m-%d %H:%M}\n"
+            f"Berisi seluruh data milik satu akun: pasien, pemeriksaan, deteksi"
+            f"{', dan citra' if include_images else ''}.\n",
+        )
         if include_images:
             folder = IMG_DIR / user_id
             if folder.exists():
@@ -2139,9 +2113,8 @@ st.markdown(theme_css(st.session_state.theme), unsafe_allow_html=True)
 
 
 def render_login() -> None:
-    st.markdown("<style>[data-testid='stSidebar']{display:none}</style>", unsafe_allow_html=True)
+    st.markdown("<style>section[data-testid='stSidebar']{display:none}</style>", unsafe_allow_html=True)
 
-    # Top Institutional Header Bar (Zero-indent HTML)
     st.markdown(
         f"<div class='login-topbar'>"
         f"<div class='ws-left'>"
@@ -2159,7 +2132,6 @@ def render_login() -> None:
     left, gap, right = st.columns([1.22, 0.06, 0.92], gap="large")
 
     with left:
-        # Flush-left single-line HTML so CommonMark NEVER interprets 4-space indentation as <pre><code>
         st.markdown(
             f"<div class='login-eyebrow'>CLINICAL WORKSTATION · V{APP_VERSION}</div>"
             f"<h1 class='auth-title'>{APP_NAME} <span>HEALTH</span></h1>"
@@ -2249,21 +2221,21 @@ def render_login() -> None:
 
 
 # ============================================================
-# 7. SIDEBAR (DEDICATED HOSPITAL NAVIGATION RAIL)
+# 7. SIDEBAR (SLEEK HOSPITAL NAVIGATION RAIL)
 # ============================================================
 NAV_SECTIONS = [
     ("Pelayanan Klinis", [
-        ("Ringkasan", "Ringkasan"),
-        ("Skrining", "Skrining Baru"),
-        ("Pasien", "Daftar Pasien"),
-        ("Rekam medis", "Rekam Medis"),
+        ("Ringkasan", "📊  Ringkasan"),
+        ("Skrining", "🩺  Skrining Baru"),
+        ("Pasien", "👥  Daftar Pasien"),
+        ("Rekam medis", "🗂️  Rekam Medis"),
     ]),
     ("Mutu & Referensi", [
-        ("Analitik", "Analitik Klinis"),
-        ("Ensiklopedia", "Formularium Lesi"),
+        ("Analitik", "📈  Analitik Klinis"),
+        ("Ensiklopedia", "📖  Formularium Lesi"),
     ]),
     ("Sistem", [
-        ("Pengaturan", "Pengaturan"),
+        ("Pengaturan", "⚙️  Pengaturan"),
     ]),
 ]
 
@@ -2273,7 +2245,7 @@ def render_sidebar(user: dict) -> None:
         st.markdown(
             f"<div class='brand-box'>"
             f"<div class='brand-mark-box'>+</div>"
-            f"<div><p class='brand-title'>{APP_NAME} <span class='mono' style='font-size:.68rem;color:var(--muted)'>v{APP_VERSION}</span></p>"
+            f"<div><p class='brand-title'>{APP_NAME} <span class='mono' style='font-size:.66rem;color:var(--muted)'>v{APP_VERSION}</span></p>"
             f"<p class='brand-sub'>Clinical Decision Support</p></div>"
             f"</div>",
             unsafe_allow_html=True,
@@ -2283,12 +2255,15 @@ def render_sidebar(user: dict) -> None:
             st.markdown(f"<div class='nav-section'>{esc(section_title)}</div>", unsafe_allow_html=True)
             for key, label in items:
                 active = st.session_state.page == key
-                if st.button(label, key=f"nav_{key}", width="stretch",
-                             type="primary" if active else "secondary"):
+                if st.button(
+                    label,
+                    key=f"nav_{key}",
+                    width="stretch",
+                    type="primary" if active else "secondary",
+                ):
                     st.session_state.page = key
                     st.rerun()
 
-        st.markdown("---")
         ini = initials_of(user["full_name"])
         st.markdown(
             f"<div class='who-card'>"
@@ -2300,15 +2275,19 @@ def render_sidebar(user: dict) -> None:
         )
         c1, c2 = st.columns(2)
         with c1:
-            mode_label = "Mode Gelap" if st.session_state.theme == "terang" else "Mode Terang"
-            if st.button(mode_label, width="stretch", help="Ganti tema antarmuka"):
+            mode_label = "🌙 Gelap" if st.session_state.theme == "terang" else "☀️ Terang"
+            if st.button(mode_label, key="btn_theme", width="stretch", help="Ganti tema antarmuka"):
                 st.session_state.theme = "gelap" if st.session_state.theme == "terang" else "terang"
                 set_user_pref(user["id"], theme=st.session_state.theme)
                 st.rerun()
         with c2:
-            if st.button("Keluar", width="stretch"):
-                set_user_pref(user["id"], model_version=st.session_state.model_version,
-                              conf_thr=st.session_state.conf_thr, iou_thr=st.session_state.iou_thr)
+            if st.button("Keluar", key="btn_logout", width="stretch"):
+                set_user_pref(
+                    user["id"],
+                    model_version=st.session_state.model_version,
+                    conf_thr=st.session_state.conf_thr,
+                    iou_thr=st.session_state.iou_thr,
+                )
                 log_activity(user["id"], "logout", "")
                 for k in ["user", "anamnesis", "vitals", "active_patient", "last_batch", "open_exam"]:
                     st.session_state[k] = DEFAULTS[k]
@@ -2318,12 +2297,13 @@ def render_sidebar(user: dict) -> None:
 # ============================================================
 # 8. HALAMAN: RINGKASAN (CLINICAL COMMAND CENTER)
 # ============================================================
-def page_overview(user: dict) -> None:
-    page_head("Ringkasan Klinis",
-              "Ikhtisar beban pemeriksaan, antrean tindak lanjut, dan distribusi temuan patologi.")
+def page_overview(user: dict, weights: Optional[Path]) -> None:
+    page_head(
+        "Ringkasan Klinis",
+        "Ikhtisar beban pemeriksaan, antrean tindak lanjut, dan distribusi temuan patologi.",
+    )
 
-    # Quick Clinical Action Toolbar
-    qa1, qa2, qa3, _ = st.columns([1.15, 1.15, 1.15, 1.5])
+    qa1, qa2, qa3, _ = st.columns([1.2, 1.2, 1.2, 1.4])
     with qa1:
         if st.button("+ Sesi Skrining Baru", type="primary", width="stretch"):
             st.session_state.page = "Skrining"
@@ -2341,17 +2321,11 @@ def page_overview(user: dict) -> None:
     dets = load_detections(user["id"])
     pats = list_patients(user["id"])
 
-    if exams.empty:
-        with st.container(border=True):
-            st.markdown("### Workstation Siap Digunakan")
-            st.write("Belum ada rekaman pemeriksaan pada akun ini. Daftarkan identitas pasien atau langsung mulai sesi skrining intraoral baru menggunakan tombol di atas.")
-        return
-
     week_ago = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
-    recent = exams[exams["exam_date"] >= week_ago]
-    urgent = exams[exams["urgency"].isin(["Tinggi", "Sedang–Tinggi"])]
-    avg_conf = dets["confidence"].mean() * 100 if not dets.empty else 0
-    top = dets["label"].mode()[0].title() if not dets.empty else "—"
+    recent = exams[exams["exam_date"] >= week_ago] if not exams.empty else exams
+    urgent = exams[exams["urgency"].isin(["Tinggi", "Sedang–Tinggi"])] if not exams.empty else exams
+    avg_conf = f"{dets['confidence'].mean() * 100:.0f}%" if not dets.empty else "—"
+    top = dets["label"].mode()[0].title() if not dets.empty else "Belum ada temuan"
 
     c1, c2, c3, c4 = st.columns(4)
     with c1:
@@ -2359,10 +2333,46 @@ def page_overview(user: dict) -> None:
     with c2:
         kpi("Pasien Terdaftar", f"{len(pats)}", "Tersimpan di direktori akun", "text", "neutral")
     with c3:
-        kpi("Prioritas Tindak Lanjut", f"{len(urgent)}", "Kategori sedang–tinggi & tinggi",
-            "danger" if len(urgent) else "text", "danger" if len(urgent) else "neutral")
+        kpi(
+            "Prioritas Tindak Lanjut",
+            f"{len(urgent)}",
+            "Kategori sedang–tinggi & tinggi",
+            "danger" if len(urgent) else "text",
+            "danger" if len(urgent) else "neutral",
+        )
     with c4:
-        kpi("Rerata Keyakinan CV", f"{avg_conf:.0f}%", f"Dominan: {top}", "accent", "accent")
+        kpi("Rerata Keyakinan CV", avg_conf, f"Dominan: {top}", "accent", "accent")
+
+    if exams.empty:
+        left, right = st.columns([1.45, 1], gap="large")
+        with left:
+            with st.container(border=True):
+                st.markdown("### Alur Pemeriksaan Standar")
+                st.markdown(
+                    "<div class='det-row'><div><div class='det-name'>01 · Registrasi Identitas Pasien</div>"
+                    "<div class='det-sub'>Simpan No. Rekam Medis, tahun lahir, dan riwayat sistemik/alergi di menu Daftar Pasien.</div></div>"
+                    "<span class='pill info'>Tahap 1</span></div>"
+                    "<div class='det-row'><div><div class='det-name'>02 · Pencatatan Vital & OLD CARTS</div>"
+                    "<div class='det-sub'>Input hemodinamik, antropometri (IMT otomatis), dan skala nyeri VAS di Sesi Skrining Baru.</div></div>"
+                    "<span class='pill neutral'>Tahap 2</span></div>"
+                    "<div class='det-row'><div><div class='det-name'>03 · Akuisisi Citra & Sintesis CDSS</div>"
+                    "<div class='det-sub'>Unggah foto intraoral untuk deteksi 8 kelas lesi dan sintesis klinis dual-agent AI.</div></div>"
+                    "<span class='pill low'>Tahap 3</span></div>",
+                    unsafe_allow_html=True,
+                )
+        with right:
+            with st.container(border=True):
+                st.markdown("### Kesiapan Workstation")
+                w_badge = pill(f"{weights.name}", "low") if weights else pill("Bobot belum terpasang", "med")
+                g_badge = pill("Terhubung", "low") if MODEL_AI else pill("Fallback Aktif", "med")
+                st.markdown(
+                    f"<div class='det-row'><span class='det-sub'>Arsitektur Deteksi</span><span class='det-name mono'>{esc(st.session_state.model_version)}</span></div>"
+                    f"<div class='det-row'><span class='det-sub'>Berkas Bobot</span><span class='det-name'>{w_badge}</span></div>"
+                    f"<div class='det-row'><span class='det-sub'>Groq Dual-Agent CDSS</span><span class='det-name'>{g_badge}</span></div>"
+                    f"<div class='det-row'><span class='det-sub'>Isolasi Penyimpanan</span><span class='det-name mono'>{esc(user['username'])}</span></div>",
+                    unsafe_allow_html=True,
+                )
+        return
 
     left, right = st.columns([1.45, 1], gap="large")
 
@@ -2373,7 +2383,10 @@ def page_overview(user: dict) -> None:
                 a, b = st.columns([3.2, 1])
                 with a:
                     who = esc(row["patient_name"] or "Pasien Tanpa Identitas")
-                    rm = f"<span class='mono' style='font-size:.75rem;color:var(--primary)'>[{esc(row['patient_code'])}]</span> " if row.get("patient_code") else ""
+                    rm = (
+                        f"<span class='mono' style='font-size:.75rem;color:var(--primary)'>[{esc(row['patient_code'])}]</span> "
+                        if row.get("patient_code") else ""
+                    )
                     labels = esc(row["labels"] or "Tidak ada anomali terdeteksi")
                     fname = esc(row["file_name"] or "—")
                     st.markdown(
@@ -2394,7 +2407,8 @@ def page_overview(user: dict) -> None:
                 vc = dets["label"].value_counts().reset_index()
                 vc.columns = ["label", "jumlah"]
                 chart = (
-                    alt.Chart(vc).mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                    alt.Chart(vc)
+                    .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
                     .encode(
                         x=alt.X("jumlah:Q", title=None),
                         y=alt.Y("label:N", sort="-x", title=None),
@@ -2425,10 +2439,11 @@ def page_overview(user: dict) -> None:
 # 9. HALAMAN: SKRINING (CLINICAL ENCOUNTER WORKFLOW)
 # ============================================================
 def page_screening(user: dict, model, weights: Optional[Path]) -> None:
-    page_head("Sesi Skrining Klinis",
-              "Lengkapi tanda vital, anamnesis OLD CARTS, dan citra intraoral untuk menghasilkan sintesis klinis.")
+    page_head(
+        "Sesi Skrining Klinis",
+        "Lengkapi tanda vital, anamnesis OLD CARTS, dan citra intraoral untuk menghasilkan sintesis klinis.",
+    )
 
-    # Contextual Calibration Strip (moved out of sidebar for cleaner workspace)
     with st.expander(
         f"Kalibrasi Mesin Computer Vision · {st.session_state.model_version} · "
         f"Conf {st.session_state.conf_thr:.2f} · IoU {st.session_state.iou_thr:.2f}",
@@ -2477,7 +2492,6 @@ def page_screening(user: dict, model, weights: Optional[Path]) -> None:
     if MODEL_AI is None:
         st.info("Groq API belum terhubung. Sintesis klinis otomatis menggunakan protokol berbasis aturan (fallback).")
 
-    # Encounter Stepper Progress (Zero-indent HTML)
     has_vit = bool(st.session_state.vitals)
     has_ana = bool(st.session_state.anamnesis)
     has_res = bool(st.session_state.last_batch)
@@ -2498,8 +2512,11 @@ def page_screening(user: dict, model, weights: Optional[Path]) -> None:
     with st.container(border=True):
         c_pat, c_date = st.columns([2.2, 1])
         with c_pat:
-            choice = st.selectbox("Pilih Pasien Terdaftar", list(opts.keys()),
-                                  help="Kaitkan pemeriksaan ini ke nomor rekam medis pasien.")
+            choice = st.selectbox(
+                "Pilih Pasien Terdaftar",
+                list(opts.keys()),
+                help="Kaitkan pemeriksaan ini ke nomor rekam medis pasien.",
+            )
             patient_id = opts[choice]
         with c_date:
             exam_date = st.date_input("Tanggal Pemeriksaan", value=datetime.now())
@@ -2530,22 +2547,34 @@ def page_screening(user: dict, model, weights: Optional[Path]) -> None:
             v1, v2, v3 = st.columns(3, gap="large")
             with v1:
                 st.markdown("**Hemodinamik**")
-                sistol = st.number_input("Tekanan Sistolik (mmHg)", min_value=0, max_value=300,
-                                         value=int(curv.get("bp_systolic") or 0), step=1)
-                diastol = st.number_input("Tekanan Diastolik (mmHg)", min_value=0, max_value=200,
-                                          value=int(curv.get("bp_diastolic") or 0), step=1)
+                sistol = st.number_input(
+                    "Tekanan Sistolik (mmHg)", min_value=0, max_value=300,
+                    value=int(curv.get("bp_systolic") or 0), step=1
+                )
+                diastol = st.number_input(
+                    "Tekanan Diastolik (mmHg)", min_value=0, max_value=200,
+                    value=int(curv.get("bp_diastolic") or 0), step=1
+                )
             with v2:
                 st.markdown("**Frekuensi Kardiorespirasi**")
-                nadi = st.number_input("Nadi (x/menit)", min_value=0, max_value=250,
-                                       value=int(curv.get("pulse_rate") or 0), step=1)
-                napas = st.number_input("Respirasi (x/menit)", min_value=0, max_value=80,
-                                        value=int(curv.get("resp_rate") or 0), step=1)
+                nadi = st.number_input(
+                    "Nadi (x/menit)", min_value=0, max_value=250,
+                    value=int(curv.get("pulse_rate") or 0), step=1
+                )
+                napas = st.number_input(
+                    "Respirasi (x/menit)", min_value=0, max_value=80,
+                    value=int(curv.get("resp_rate") or 0), step=1
+                )
             with v3:
                 st.markdown("**Antropometri**")
-                berat = st.number_input("Berat Badan (kg)", min_value=0.0, max_value=400.0,
-                                        value=float(curv.get("weight_kg") or 0.0), step=0.1, format="%.1f")
-                tinggi = st.number_input("Tinggi Badan (cm)", min_value=0.0, max_value=250.0,
-                                         value=float(curv.get("height_cm") or 0.0), step=0.5, format="%.1f")
+                berat = st.number_input(
+                    "Berat Badan (kg)", min_value=0.0, max_value=400.0,
+                    value=float(curv.get("weight_kg") or 0.0), step=0.1, format="%.1f"
+                )
+                tinggi = st.number_input(
+                    "Tinggi Badan (cm)", min_value=0.0, max_value=250.0,
+                    value=float(curv.get("height_cm") or 0.0), step=0.5, format="%.1f"
+                )
             vb1, vb2 = st.columns([1, 1])
             with vb1:
                 vsaved = st.form_submit_button("Simpan Tanda Vital", type="primary", width="stretch")
@@ -2555,10 +2584,14 @@ def page_screening(user: dict, model, weights: Optional[Path]) -> None:
                 bmi_val = compute_bmi(berat, tinggi)
                 cat, _ = bmi_category(bmi_val, selected_age)
                 st.session_state.vitals = {
-                    "bp_systolic": int(sistol) or None, "bp_diastolic": int(diastol) or None,
-                    "pulse_rate": int(nadi) or None, "resp_rate": int(napas) or None,
-                    "weight_kg": float(berat) or None, "height_cm": float(tinggi) or None,
-                    "bmi": bmi_val, "bmi_category": cat,
+                    "bp_systolic": int(sistol) or None,
+                    "bp_diastolic": int(diastol) or None,
+                    "pulse_rate": int(nadi) or None,
+                    "resp_rate": int(napas) or None,
+                    "weight_kg": float(berat) or None,
+                    "height_cm": float(tinggi) or None,
+                    "bmi": bmi_val,
+                    "bmi_category": cat,
                 }
                 st.rerun()
             if vcleared:
@@ -2609,9 +2642,14 @@ def page_screening(user: dict, model, weights: Optional[Path]) -> None:
                 cleared = st.form_submit_button("Reset", width="stretch")
             if saved:
                 st.session_state.anamnesis = {
-                    "o_onset": o or "-", "l_location": l or "-", "d_duration": d or "-",
-                    "c_character": ch or "-", "a_aggravating": ag or "-", "r_relieving": rl or "-",
-                    "t_timing": tm or "-", "s_severity": sv,
+                    "o_onset": o or "-",
+                    "l_location": l or "-",
+                    "d_duration": d or "-",
+                    "c_character": ch or "-",
+                    "a_aggravating": ag or "-",
+                    "r_relieving": rl or "-",
+                    "t_timing": tm or "-",
+                    "s_severity": sv,
                 }
                 st.rerun()
             if cleared:
@@ -2636,8 +2674,12 @@ def page_screening(user: dict, model, weights: Optional[Path]) -> None:
         names: list[str] = []
 
         with tab_up:
-            files = st.file_uploader("Pilih satu atau beberapa foto klinis", type=["jpg", "jpeg", "png", "bmp", "webp"],
-                                     accept_multiple_files=True, label_visibility="collapsed")
+            files = st.file_uploader(
+                "Pilih satu atau beberapa foto klinis",
+                type=["jpg", "jpeg", "png", "bmp", "webp"],
+                accept_multiple_files=True,
+                label_visibility="collapsed",
+            )
             for f in files or []:
                 try:
                     raw.append(Image.open(f).convert("RGB"))
@@ -2674,11 +2716,16 @@ def page_screening(user: dict, model, weights: Optional[Path]) -> None:
                 with cols[i % len(cols)]:
                     show_image(img, names[i])
 
-            note = st.text_area("Catatan Pemeriksaan Objektif (Opsional)",
-                                placeholder="Tuliskan hasil palpasi, perkusi, sondasi, vitalitas pulpa, atau rencana rujukan.")
+            note = st.text_area(
+                "Catatan Pemeriksaan Objektif (Opsional)",
+                placeholder="Tuliskan hasil palpasi, perkusi, sondasi, vitalitas pulpa, atau rencana rujukan.",
+            )
 
-            run = st.button(f"Jalankan Deteksi & Sintesis Klinis ({len(processed)} Citra)",
-                            type="primary", width="stretch")
+            run = st.button(
+                f"Jalankan Deteksi & Sintesis Klinis ({len(processed)} Citra)",
+                type="primary",
+                width="stretch",
+            )
 
             if run:
                 anam = st.session_state.anamnesis
@@ -2774,8 +2821,10 @@ def render_result(user: dict, exam: dict, dets: list[dict], annotated: Image.Ima
                 unsafe_allow_html=True,
             )
         with badge:
-            st.markdown(f"<div style='text-align:right;padding-top:6px'>{pill('Prioritas: ' + str(exam['urgency']), urgency_tone(exam['urgency']))}</div>",
-                        unsafe_allow_html=True)
+            st.markdown(
+                f"<div style='text-align:right;padding-top:6px'>{pill('Prioritas: ' + str(exam['urgency']), urgency_tone(exam['urgency']))}</div>",
+                unsafe_allow_html=True,
+            )
 
         img_col, info_col = st.columns([1.08, 1], gap="large")
         with img_col:
@@ -2794,8 +2843,10 @@ def render_result(user: dict, exam: dict, dets: list[dict], annotated: Image.Ima
                         unsafe_allow_html=True,
                     )
             else:
-                st.markdown("<div class='det-sub'>Tidak ada lesi yang melampaui ambang keyakinan model.</div>",
-                            unsafe_allow_html=True)
+                st.markdown(
+                    "<div class='det-sub'>Tidak ada lesi yang melampaui ambang keyakinan model.</div>",
+                    unsafe_allow_html=True,
+                )
 
         tone = urgency_tone(exam["urgency"])
         cls = {"high": "u-tinggi", "med": "u-sedang", "low": "u-rendah"}.get(tone, "")
@@ -2825,8 +2876,10 @@ def render_result(user: dict, exam: dict, dets: list[dict], annotated: Image.Ima
             st.download_button(
                 "Unduh Laporan Klinis (HTML / Cetak PDF)",
                 data=build_report_html(full, user["full_name"], user.get("institution") or ""),
-                file_name=f"laporan_klinis_{exam['id'][:8]}.html", mime="text/html",
-                key=f"rep_{exam['id']}", width="stretch",
+                file_name=f"laporan_klinis_{exam['id'][:8]}.html",
+                mime="text/html",
+                key=f"rep_{exam['id']}",
+                width="stretch",
             )
 
 
@@ -2843,13 +2896,15 @@ def page_patients(user: dict) -> None:
                 code = st.text_input("Nomor Rekam Medis (No. RM)", placeholder="Otomatis jika dikosongkan")
                 name = st.text_input("Nama Lengkap Pasien")
             with c2:
-                by = st.number_input("Tahun Lahir", min_value=1900, max_value=datetime.now().year,
-                                     value=1995, step=1)
+                by = st.number_input("Tahun Lahir", min_value=1900, max_value=datetime.now().year, value=1995, step=1)
                 sex = st.selectbox("Jenis Kelamin", ["Perempuan", "Laki-laki", "Tidak disebutkan"])
             with c3:
                 contact = st.text_input("Nomor Kontak / Telepon", placeholder="08xx-xxxx-xxxx")
-                med = st.text_area("Riwayat Medis & Alergi", placeholder="Alergi obat, hipertensi, diabetes, obat rutin",
-                                   height=88)
+                med = st.text_area(
+                    "Riwayat Medis & Alergi",
+                    placeholder="Alergi obat, hipertensi, diabetes, obat rutin",
+                    height=88,
+                )
             if st.form_submit_button("Simpan ke Direktori", type="primary"):
                 ok, msg = add_patient(user["id"], code, name, int(by), sex, contact, med)
                 (st.success if ok else st.error)(msg)
@@ -2861,7 +2916,11 @@ def page_patients(user: dict) -> None:
 
     s1, s2 = st.columns([3, 1])
     with s1:
-        q = st.text_input("Cari pasien", placeholder="Ketik nama pasien atau nomor rekam medis...", label_visibility="collapsed")
+        q = st.text_input(
+            "Cari pasien",
+            placeholder="Ketik nama pasien atau nomor rekam medis...",
+            label_visibility="collapsed",
+        )
     with s2:
         st.markdown(
             f"<div style='text-align:right;padding-top:6px'><span class='status-chip'>TOTAL PASIEN: {len(pats)}</span></div>",
@@ -2893,7 +2952,8 @@ def page_patients(user: dict) -> None:
             with c2:
                 st.markdown(
                     f"<span class='det-sub'><strong>{int(p['n_exams'])}</strong> kunjungan<br>"
-                    f"Terakhir: <span class='mono'>{esc(p['last_exam'] or '—')}</span></span>", unsafe_allow_html=True,
+                    f"Terakhir: <span class='mono'>{esc(p['last_exam'] or '—')}</span></span>",
+                    unsafe_allow_html=True,
                 )
             with c3:
                 if st.button("Rekam Kunjungan", key=f"pat_{p['id']}", width="stretch"):
@@ -2989,10 +3049,15 @@ def page_records(user: dict) -> None:
         g1, g2 = st.columns(2)
         dates = pd.to_datetime(exams["exam_date"], errors="coerce").dropna()
         with g1:
-            rng = st.date_input("Rentang Tanggal",
-                                value=(dates.min().date(), dates.max().date()) if not dates.empty else ())
+            rng = st.date_input(
+                "Rentang Tanggal",
+                value=(dates.min().date(), dates.max().date()) if not dates.empty else (),
+            )
         with g2:
-            q = st.text_input("Pencarian Rekam Medis", placeholder="Cari nama pasien, No. RM, berkas, atau kata kunci sintesis...")
+            q = st.text_input(
+                "Pencarian Rekam Medis",
+                placeholder="Cari nama pasien, No. RM, berkas, atau kata kunci sintesis...",
+            )
 
     view = exams.copy()
     if picked:
@@ -3008,8 +3073,10 @@ def page_records(user: dict) -> None:
         d = pd.to_datetime(view["exam_date"], errors="coerce")
         view = view[(d >= pd.to_datetime(rng[0])) & (d <= pd.to_datetime(rng[1]))]
     if q:
-        blob = (view["patient_name"].fillna("") + " " + view["patient_code"].fillna("") + " " +
-                view["file_name"].fillna("") + " " + view["synthesis"].fillna("") + " " + view["labels"].fillna(""))
+        blob = (
+            view["patient_name"].fillna("") + " " + view["patient_code"].fillna("") + " "
+            + view["file_name"].fillna("") + " " + view["synthesis"].fillna("") + " " + view["labels"].fillna("")
+        )
         view = view[blob.str.contains(q, case=False, na=False)]
 
     st.caption(f"Menampilkan {len(view)} dari {len(exams)} rekaman pemeriksaan.")
@@ -3017,14 +3084,16 @@ def page_records(user: dict) -> None:
         st.warning("Tidak ada rekaman yang memenuhi kriteria filter.")
         return
 
-    table = view[["exam_date", "patient_name", "patient_code", "labels", "max_conf",
-                  "urgency", "s_severity", "model_version", "file_name", "id"]].copy()
-    table.columns = ["Tanggal", "Pasien", "No. RM", "Temuan", "Keyakinan",
-                     "Prioritas", "VAS", "Model", "Berkas", "ID"]
+    table = view[
+        ["exam_date", "patient_name", "patient_code", "labels", "max_conf", "urgency", "s_severity", "model_version", "file_name", "id"]
+    ].copy()
+    table.columns = ["Tanggal", "Pasien", "No. RM", "Temuan", "Keyakinan", "Prioritas", "VAS", "Model", "Berkas", "ID"]
     table["Keyakinan"] = pd.to_numeric(table["Keyakinan"], errors="coerce").fillna(0)
 
     st.dataframe(
-        table, width="stretch", hide_index=True,
+        table,
+        width="stretch",
+        hide_index=True,
         column_config={
             "Keyakinan": st.column_config.ProgressColumn("Keyakinan", min_value=0, max_value=1, format="%.2f"),
             "VAS": st.column_config.NumberColumn("VAS", format="%d/10"),
@@ -3051,24 +3120,35 @@ def page_records(user: dict) -> None:
     e1, e2, e3 = st.columns(3)
     export = view.drop(columns=["user_id"], errors="ignore")
     with e1:
-        st.download_button("Ekspor Tabel CSV", export.to_csv(index=False).encode("utf-8"),
-                           file_name=f"mammouth_rekam_{user['username']}.csv", mime="text/csv",
-                           width="stretch")
+        st.download_button(
+            "Ekspor Tabel CSV",
+            export.to_csv(index=False).encode("utf-8"),
+            file_name=f"mammouth_rekam_{user['username']}.csv",
+            mime="text/csv",
+            width="stretch",
+        )
     with e2:
         try:
             buf = io.BytesIO()
             with pd.ExcelWriter(buf, engine="openpyxl") as w:
                 export.to_excel(w, index=False, sheet_name="Pemeriksaan")
-            st.download_button("Ekspor Excel (.xlsx)", buf.getvalue(),
-                               file_name=f"mammouth_rekam_{user['username']}.xlsx",
-                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                               width="stretch")
+            st.download_button(
+                "Ekspor Excel (.xlsx)",
+                buf.getvalue(),
+                file_name=f"mammouth_rekam_{user['username']}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                width="stretch",
+            )
         except Exception:
             st.button("Excel butuh openpyxl", disabled=True, width="stretch")
     with e3:
-        st.download_button("Arsip Lengkap + Citra (ZIP)", build_export_zip(user["id"]),
-                           file_name=f"mammouth_arsip_{user['username']}.zip", mime="application/zip",
-                           width="stretch")
+        st.download_button(
+            "Arsip Lengkap + Citra (ZIP)",
+            build_export_zip(user["id"]),
+            file_name=f"mammouth_arsip_{user['username']}.zip",
+            mime="application/zip",
+            width="stretch",
+        )
 
 
 def render_exam_detail(user: dict, exam_id: str) -> None:
@@ -3081,18 +3161,25 @@ def render_exam_detail(user: dict, exam_id: str) -> None:
     with st.container(border=True):
         h1, h2 = st.columns([3.2, 1])
         with h1:
-            rm_tag = f"<span class='mono' style='font-size:.78rem;color:var(--primary)'>[{esc(exam['patient_code'])}]</span> " if exam.get("patient_code") else ""
+            rm_tag = (
+                f"<span class='mono' style='font-size:.78rem;color:var(--primary)'>[{esc(exam['patient_code'])}]</span> "
+                if exam.get("patient_code") else ""
+            )
             st.markdown(
                 f"<span class='mono' style='font-size:.74rem;color:var(--muted)'>EHR-RECORD · {esc(exam_id[:8].upper())}</span>"
                 f"<h3 style='margin:2px 0 0 0'>{rm_tag}{esc(exam.get('patient_name') or 'Pasien Tanpa Identitas')}</h3>",
                 unsafe_allow_html=True,
             )
-            st.caption(f"Tanggal: {exam['exam_date']} · Berkas: {exam.get('file_name') or '—'} · "
-                       f"Arsitektur: {exam.get('model_version') or '—'}")
+            st.caption(
+                f"Tanggal: {exam['exam_date']} · Berkas: {exam.get('file_name') or '—'} · "
+                f"Arsitektur: {exam.get('model_version') or '—'}"
+            )
         with h2:
-            st.markdown(f"<div style='text-align:right;padding-bottom:6px'>"
-                        f"{pill(exam.get('urgency') or 'Rendah', urgency_tone(exam.get('urgency')))}</div>",
-                        unsafe_allow_html=True)
+            st.markdown(
+                f"<div style='text-align:right;padding-bottom:6px'>"
+                f"{pill(exam.get('urgency') or 'Rendah', urgency_tone(exam.get('urgency')))}</div>",
+                unsafe_allow_html=True,
+            )
             if st.button("Tutup Lembar", key="close_detail", width="stretch"):
                 st.session_state.open_exam = None
                 st.rerun()
@@ -3107,8 +3194,9 @@ def render_exam_detail(user: dict, exam_id: str) -> None:
             except (TypeError, ValueError):
                 age_years = None
 
-        has_vitals = any(exam.get(k) for k in
-                         ("bp_systolic", "bp_diastolic", "pulse_rate", "resp_rate", "weight_kg", "height_cm", "bmi"))
+        has_vitals = any(
+            exam.get(k) for k in ("bp_systolic", "bp_diastolic", "pulse_rate", "resp_rate", "weight_kg", "height_cm", "bmi")
+        )
         if has_vitals:
             st.markdown("**Tanda-Tanda Vital**")
             cat, tone = bmi_category(exam.get("bmi"), age_years)
@@ -3161,15 +3249,19 @@ def render_exam_detail(user: dict, exam_id: str) -> None:
                 st.caption("Tidak ada anomali visual terdeteksi.")
 
             st.markdown("**Anamnesis OLD CARTS**")
-            olds = [("Onset", "o_onset"), ("Lokasi", "l_location"), ("Durasi", "d_duration"),
-                    ("Karakter", "c_character"), ("Memperberat", "a_aggravating"),
-                    ("Meredakan", "r_relieving"), ("Waktu", "t_timing")]
+            olds = [
+                ("Onset", "o_onset"), ("Lokasi", "l_location"), ("Durasi", "d_duration"),
+                ("Karakter", "c_character"), ("Memperberat", "a_aggravating"),
+                ("Meredakan", "r_relieving"), ("Waktu", "t_timing"),
+            ]
             st.markdown(
-                "".join(f"<div class='det-row'><span class='det-sub'>{esc(lab)}</span>"
-                        f"<span class='det-name' style='font-weight:500'>{esc(exam.get(k) or '—')}</span></div>"
-                        for lab, k in olds)
+                "".join(
+                    f"<div class='det-row'><span class='det-sub'>{esc(lab)}</span>"
+                    f"<span class='det-name' style='font-weight:500'>{esc(exam.get(k) or '—')}</span></div>"
+                    for lab, k in olds
+                )
                 + f"<div class='det-row'><span class='det-sub'>Skala Nyeri (VAS)</span>"
-                  f"<span class='det-name mono'>{int(exam.get('s_severity', 0) or 0)}/10</span></div>",
+                f"<span class='det-name mono'>{int(exam.get('s_severity', 0) or 0)}/10</span></div>",
                 unsafe_allow_html=True,
             )
 
@@ -3188,21 +3280,31 @@ def render_exam_detail(user: dict, exam_id: str) -> None:
                 st.write(exam["agent1_json"])
 
         with st.form(f"note_{exam_id}"):
-            note = st.text_area("Catatan Objektif & Rencana Terapi Dokter", exam.get("clinician_note") or "",
-                                placeholder="Tambahkan hasil pemeriksaan klinis langsung, diagnosis kerja, atau rujukan spesialis.")
+            note = st.text_area(
+                "Catatan Objektif & Rencana Terapi Dokter",
+                exam.get("clinician_note") or "",
+                placeholder="Tambahkan hasil pemeriksaan klinis langsung, diagnosis kerja, atau rujukan spesialis.",
+            )
             if st.form_submit_button("Simpan Catatan Klinis", type="primary"):
                 with closing(get_conn()) as conn:
-                    conn.execute("UPDATE exams SET clinician_note=? WHERE id=? AND user_id=?",
-                                 (note.strip(), exam_id, user["id"]))
+                    conn.execute(
+                        "UPDATE exams SET clinician_note=? WHERE id=? AND user_id=?",
+                        (note.strip(), exam_id, user["id"]),
+                    )
                     conn.commit()
                 st.success("Catatan klinis diperbarui.")
                 st.rerun()
 
         a1, a2 = st.columns(2)
         with a1:
-            st.download_button("Unduh Laporan Klinis (HTML)", build_report_html(exam, user["full_name"], user.get("institution") or ""),
-                               file_name=f"laporan_klinis_{exam_id[:8]}.html", mime="text/html",
-                               key=f"dl_{exam_id}", width="stretch")
+            st.download_button(
+                "Unduh Laporan Klinis (HTML)",
+                build_report_html(exam, user["full_name"], user.get("institution") or ""),
+                file_name=f"laporan_klinis_{exam_id[:8]}.html",
+                mime="text/html",
+                key=f"dl_{exam_id}",
+                width="stretch",
+            )
         with a2:
             if st.button("Hapus Rekam Pemeriksaan", key=f"delx_{exam_id}", width="stretch"):
                 st.session_state[f"confirm_exam_{exam_id}"] = True
@@ -3253,11 +3355,20 @@ def page_analytics(user: dict) -> None:
         rate = len(positive) / len(exams) * 100 if len(exams) else 0
         kpi("Prevalensi Temuan Positif", f"{rate:.0f}%", f"{len(positive)} dari {len(exams)} citra", "text", "neutral")
     with c3:
-        kpi("Akumulasi Deteksi Lesi", f"{len(dets)}",
-            f"{len(dets)/len(exams):.1f} lesi per citra" if len(exams) else "", "text", "neutral")
+        kpi(
+            "Akumulasi Deteksi Lesi",
+            f"{len(dets)}",
+            f"{len(dets)/len(exams):.1f} lesi per citra" if len(exams) else "",
+            "text",
+            "neutral",
+        )
     with c4:
-        kpi("Rerata Skor Nyeri (VAS)", f"{pd.to_numeric(exams['s_severity'], errors='coerce').fillna(0).mean():.1f}/10",
-            color="accent", border_tone="accent")
+        kpi(
+            "Rerata Skor Nyeri (VAS)",
+            f"{pd.to_numeric(exams['s_severity'], errors='coerce').fillna(0).mean():.1f}/10",
+            color="accent",
+            border_tone="accent",
+        )
 
     g1, g2 = st.columns(2, gap="large")
 
@@ -3270,11 +3381,15 @@ def page_analytics(user: dict) -> None:
                 vc = dets["label"].value_counts().reset_index()
                 vc.columns = ["Kelas", "Jumlah"]
                 st.altair_chart(
-                    alt.Chart(vc).mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4).encode(
+                    alt.Chart(vc)
+                    .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                    .encode(
                         x=alt.X("Jumlah:Q", title=None),
                         y=alt.Y("Kelas:N", sort="-x", title=None),
-                        color=alt.value(primary), tooltip=["Kelas", "Jumlah"],
-                    ).properties(height=max(210, 34 * len(vc))),
+                        color=alt.value(primary),
+                        tooltip=["Kelas", "Jumlah"],
+                    )
+                    .properties(height=max(210, 34 * len(vc))),
                     width="stretch",
                 )
             else:
@@ -3287,10 +3402,13 @@ def page_analytics(user: dict) -> None:
                 st.caption("Belum ada deteksi positif.")
             elif alt is not None:
                 st.altair_chart(
-                    alt.Chart(dets).mark_boxplot(extent="min-max", color=primary).encode(
+                    alt.Chart(dets)
+                    .mark_boxplot(extent="min-max", color=primary)
+                    .encode(
                         x=alt.X("confidence:Q", title="Keyakinan Model", scale=alt.Scale(domain=[0, 1])),
                         y=alt.Y("label:N", title=None),
-                    ).properties(height=max(210, 34 * dets["label"].nunique())),
+                    )
+                    .properties(height=max(210, 34 * dets["label"].nunique())),
                     width="stretch",
                 )
             else:
@@ -3301,14 +3419,24 @@ def page_analytics(user: dict) -> None:
 # 13. HALAMAN: ENSIKLOPEDIA (FORMULARIUM LESI)
 # ============================================================
 def page_encyclopedia() -> None:
-    page_head("Formularium & Referensi Lesi", "Panduan nomenklatur klinis, etiologi, protokol tatalaksana, dan red flags untuk 8 kelas deteksi.")
+    page_head(
+        "Formularium & Referensi Lesi",
+        "Panduan nomenklatur klinis, etiologi, protokol tatalaksana, dan red flags untuk 8 kelas deteksi.",
+    )
 
     c1, c2 = st.columns([2.2, 1])
     with c1:
-        q = st.text_input("Cari", placeholder="Cari nomenklatur klinis, gejala, atau tatalaksana...", label_visibility="collapsed")
+        q = st.text_input(
+            "Cari",
+            placeholder="Cari nomenklatur klinis, gejala, atau tatalaksana...",
+            label_visibility="collapsed",
+        )
     with c2:
-        level = st.selectbox("Filter Prioritas", ["Semua", "Rendah", "Sedang", "Sedang–Tinggi"],
-                             label_visibility="collapsed")
+        level = st.selectbox(
+            "Filter Prioritas",
+            ["Semua", "Rendah", "Sedang", "Sedang–Tinggi"],
+            label_visibility="collapsed",
+        )
 
     items = []
     for key, info in LESION_INFO.items():
@@ -3325,7 +3453,7 @@ def page_encyclopedia() -> None:
 
     for i in range(0, len(items), 2):
         cols = st.columns(2, gap="large")
-        for col, (key, info) in zip(cols, items[i:i + 2]):
+        for col, (key, info) in zip(cols, items[i : i + 2]):
             with col, st.container(border=True):
                 a, b = st.columns([3, 1])
                 with a:
@@ -3336,8 +3464,10 @@ def page_encyclopedia() -> None:
                         unsafe_allow_html=True,
                     )
                 with b:
-                    st.markdown(f"<div style='text-align:right;padding-top:4px'>{pill(info['urgensi'], urgency_tone(info['urgensi']))}</div>",
-                                unsafe_allow_html=True)
+                    st.markdown(
+                        f"<div style='text-align:right;padding-top:4px'>{pill(info['urgensi'], urgency_tone(info['urgensi']))}</div>",
+                        unsafe_allow_html=True,
+                    )
                 st.write(info["deskripsi"])
                 st.markdown(f"**Etiologi:** {info['etiologi']}")
                 st.markdown(f"**Protokol Tatalaksana:** {info['tatalaksana']}")
@@ -3391,9 +3521,7 @@ def page_settings(user: dict, weights: Optional[Path]) -> None:
     with t_model:
         with st.container(border=True):
             st.markdown("### Telemetri & Koneksi Groq CDSS")
-            st.caption(
-                "Uji konektivitas antara deployment aplikasi dan layanan inferensi Groq AI untuk sintesis klinis."
-            )
+            st.caption("Uji konektivitas antara deployment aplikasi dan layanan inferensi Groq AI untuk sintesis klinis.")
 
             if st.button("Jalankan Tes Koneksi Groq", key="test_groq_connection", width="stretch", type="primary"):
                 with st.spinner("Memverifikasi endpoint Groq..."):
@@ -3409,7 +3537,10 @@ def page_settings(user: dict, weights: Optional[Path]) -> None:
                 ("Kredensial API Key", pill("TERBACA", "low") if GROQ_API_KEY else pill("TIDAK DITEMUKAN", "high")),
                 ("Paket Groq SDK", pill("TERPASANG", "low") if Groq else pill("BELUM TERPASANG", "high")),
                 ("Inisialisasi Client", pill("SIAP", "low") if MODEL_AI else pill("BELUM SIAP", "high")),
-                ("Status Koneksi Endpoint", pill(diag.get("status", "Belum dites"), "low" if diag.get("status") == "BERHASIL" else "neutral")),
+                (
+                    "Status Koneksi Endpoint",
+                    pill(diag.get("status", "Belum dites"), "low" if diag.get("status") == "BERHASIL" else "neutral"),
+                ),
                 ("Model LLM Aktif", f"<span class='mono'>{esc(GROQ_MODEL_NAME)}</span>"),
             ]
             st.markdown(
@@ -3427,9 +3558,7 @@ def page_settings(user: dict, weights: Optional[Path]) -> None:
                     "Deteksi YOLO dan protokol fallback berbasis aturan tetap beroperasi normal."
                 )
             elif diag.get("status") == "API OK, MODEL TIDAK TERSEDIA":
-                st.warning(
-                    "Koneksi ke Groq berhasil, namun model yang dikonfigurasi tidak tersedia untuk API key ini."
-                )
+                st.warning("Koneksi ke Groq berhasil, namun model yang dikonfigurasi tidak tersedia untuk API key ini.")
 
             if GROQ_INIT_ERROR:
                 st.caption(f"Log inisialisasi: {GROQ_INIT_ERROR}")
@@ -3477,9 +3606,13 @@ def page_settings(user: dict, weights: Optional[Path]) -> None:
         with st.container(border=True):
             st.markdown("### Cadangan & Ekspor Penuh")
             inc = st.toggle("Sertakan berkas citra intraoral dalam arsip ZIP", value=True)
-            st.download_button("Unduh Arsip Akun (ZIP)", build_export_zip(user["id"], inc),
-                               file_name=f"mammouth_arsip_{user['username']}.zip",
-                               mime="application/zip", type="primary")
+            st.download_button(
+                "Unduh Arsip Akun (ZIP)",
+                build_export_zip(user["id"], inc),
+                file_name=f"mammouth_arsip_{user['username']}.zip",
+                mime="application/zip",
+                type="primary",
+            )
 
     with t_about:
         with st.container(border=True):
@@ -3514,7 +3647,7 @@ def main() -> None:
 
     page = st.session_state.page
     if page == "Ringkasan":
-        page_overview(user)
+        page_overview(user, weights)
     elif page == "Skrining":
         page_screening(user, model, weights)
     elif page == "Pasien":
@@ -3528,7 +3661,7 @@ def main() -> None:
     elif page == "Pengaturan":
         page_settings(user, weights)
     else:
-        page_overview(user)
+        page_overview(user, weights)
 
     st.markdown(
         f"<hr><p style='font-size:.75rem;color:var(--muted);text-align:center'>"
