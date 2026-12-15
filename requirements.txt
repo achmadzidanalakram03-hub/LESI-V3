@@ -1,9 +1,9 @@
 streamlit
 pandas
 pillow
-ultralytics
+onnxruntime
+numpy
 groq
 altair
 openpyxl
 opencv-python-headless
-
